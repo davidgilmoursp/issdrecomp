@@ -605,3 +605,33 @@ não recompilar o que mudou.
   definido. `-O1` só reduz o tempo de compilação em ~18% no mesmo shard: não foi adotado.
 - Testado de ponta a ponta no Linux (setup completo). O `setup.ps1` não foi executado no
   Windows antes da release.
+
+## Estudo: compilar o código do jogo com tcc em vez de clang (14/12/2026)
+
+Ideia: o jogador continua gerando o C a partir do próprio disco, mas compila com o tcc que
+já vem no `overlay_toolchain` (poucos MB), sem baixar cmake/ninja/clang (~200 MB).
+Teste no Linux, sem mudar nada no projeto (scripts e objetos ficaram fora do repositório):
+
+| | clang -O3 (atual) | tcc 0.9.27 |
+|---|---|---|
+| Compilar os 381 arquivos do C gerado | ~13.700 s de CPU (11 min com 16 threads) | **23 s numa thread** |
+| Memória por compilação | ~470 MB | 59 MB |
+| Erros de compilação | 0 | 0 (com o shim de `__builtin_ctz` e includes sem BOM, como nos overlays) |
+| `guest_work_ms` por quadro, janela 120:3120 (3 rodadas) | 10,6 ms | 13,0 ms (+22%) |
+| `guest_work_ms` por quadro, janela 3120:12120 (2 rodadas A/B) | 13,7 ms | 16,4 ms (+20%) |
+
+Os contadores do benchmark (`overlay_native`, `dirty_insns`) ficaram idênticos; não houve
+comparação de imagem. O executável com tcc foi ligado à mão (objetos do tcc + clang++/lld).
+
+**Conclusão: viável.** A instalação cairia de 15 a 60 min para poucos minutos (o [4/7] passa
+a ser a etapa mais longa), sem estourar memória, com ~20% a mais de CPU por quadro. Para virar
+instalador falta:
+- **Windows:** o tcc do Windows não gera objetos que o `lld-link` aceite. O código do jogo
+  teria de virar uma DLL carregada pelo runtime: gerar no modo overlay (tabela de callbacks,
+  já usada pelos overlays) ou exportar os símbolos do executável para o tcc importar.
+  Mudança no framework (patch grande no psxrecomp).
+- **Runtime pré-compilado no CI** por sistema (o motor é código nosso), e o gerador
+  (`psxrecomp-game`) também pré-compilado, para o jogador não precisar de compilador C++.
+- **macOS:** o tcc 0.9.27 não gera Mach-O; o Mac continuaria com clang.
+- Medir a folga de quadro num PC fraco: +20% pode tirar da velocidade cheia quem já está no
+  limite. Uma saída é a opção "compilar otimizado" (clang) como passo opcional.
