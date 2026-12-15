@@ -635,3 +635,9 @@ instalador falta:
 - **macOS:** o tcc 0.9.27 não gera Mach-O; o Mac continuaria com clang.
 - Medir a folga de quadro num PC fraco: +20% pode tirar da velocidade cheia quem já está no
   limite. Uma saída é a opção "compilar otimizado" (clang) como passo opcional.
+- **Folga real (medida depois):** o headless roda sem limite e infla a carga (há trechos a
+  42–52 Hz mesmo com clang). No ritmo real (`--hidden-window`, áudio `dummy`, 4 min de
+  tela-título e demonstração, Ryzen 7 5800H), o clang usa em média 393 e no pico 446 ms de
+  CPU por segundo de jogo: folga de ~2,2x. Com o tcc (+20%), o pico iria a ~535 ms/s, folga
+  de ~1,9x. Estimativa: velocidade cheia com clang em CPUs com ≥ ~45% do desempenho de um
+  núcleo do 5800H, e com tcc em ≥ ~55%. Partida real (22 jogadores) não foi medida.
