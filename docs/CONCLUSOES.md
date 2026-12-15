@@ -641,3 +641,47 @@ instalador falta:
   CPU por segundo de jogo: folga de ~2,2x. Com o tcc (+20%), o pico iria a ~535 ms/s, folga
   de ~1,9x. Estimativa: velocidade cheia com clang em CPUs com ≥ ~45% do desempenho de um
   núcleo do 5800H, e com tcc em ≥ ~55%. Partida real (22 jogadores) não foi medida.
+
+## Instalação com tcc: módulo do jogo (v0.2.0, 14/12/2026)
+
+Decisão do estudo acima, implementada. O pacote de Windows e o de Linux trazem o
+executável **sem o código do jogo** (montado no CI com `-DISS_GAME_MODULE=ON`). O setup gera
+o C do disco do jogador e o compila com o tcc do `overlay_toolchain` num módulo
+(`issd_jogo.dll` / `issd_jogo.so`, ~355 MB) que o executável carrega ao abrir. Arquivos em
+`ISSDeluxeRecomp/modulo/`; plano em [PLANO_TCC.md](PLANO_TCC.md).
+
+- **Fronteira:** o C gerado usa 48 símbolos do runtime (23 variáveis, 25 funções; lista em
+  `iss_modulo.h`) e o runtime chama 5 funções do jogo. No módulo, cada símbolo vira um
+  ponteiro (`#define nome (*iss_p_nome)`, cabeçalho injetado com `-include`), preenchido pelo
+  executável depois do `SDL_LoadObject`. Mesmo mecanismo no Windows e no Linux. Importar os
+  símbolos direto do executável (ELF) foi medido e não rende nada: ficou de fora.
+- **Sem patch no build do framework:** `GEN_MARKER`/`GEN_FULL_GLOB` do CMake apontam para a
+  ponte (`iss_modulo_dispatch.c`, `iss_modulo_carregador_0.c`) em vez do C gerado. O único
+  patch novo é `psxrecomp-prebuilt-emitters.patch` (usa o gerador já compilado do pacote).
+- **`g_psx_cps_mode`:** o dispatch gerado liga essa variável num construtor, e o tcc ignora
+  `__attribute__((constructor))`. A ponte liga no executável. Sem isso os overlays eram
+  compilados no modo errado.
+- **Identidade:** hash dos cabeçalhos do runtime, patches, `iss_modulo.h` e pins vai gravado
+  no executável e no módulo; se não bater, o executável avisa e não abre. O setup grava
+  `issd_jogo.*.abi` (identidade + versão do port) e só refaz o módulo quando muda.
+- **Fidelidade:** o mesmo C compilado em módulo com clang -O3 e com tcc deu execução
+  **idêntica em 600 milhões de entradas no dispatch** (1200 pontos: hash da sequência de
+  endereços + CRC da RAM, `ISS_MODULO_RESUMO`). Duas rodadas do tcc também são idênticas.
+- **Custo medido no ritmo real** (`--hidden-window`, abertura e demonstração, Ryzen 7 5800H):
+  clang estático 382 ms de CPU por segundo de jogo; módulo tcc 537 a 560 ms/s. **+40 a 45%**,
+  mais que os +20% do headless do estudo. Mantém 50 Hz com folga de ~1,8x nessa máquina.
+  Partida real (22 jogadores) não foi medida. Para PC fraco existe `--otimizado` /
+  `-Otimizado` (fluxo antigo, clang).
+- **Tempo de instalação (Linux, 16 threads, pacote limpo, sem rede):** 30 s no total;
+  o módulo compila em 6 s. Pacote do Linux: 72 MB.
+- **Rede de segurança:** depois de montar o módulo, o setup abre o jogo sem janela até 300 mil
+  entradas no código do jogo (`ISS_MODULO_VERIFICA`). Se o tcc ou essa conferência falhar, o
+  setup refaz sozinho com o clang.
+- **Windows, o que foi e o que não foi testado:** o tcc de Windows (o mesmo zip fixado pelo
+  framework) rodando no wine compilou os 381 arquivos reais do jogo e montou a DLL de 351 MB
+  em 21 s; a DLL carrega, exporta `iss_modulo_api` e devolve as mesmas tabelas de funções do
+  módulo do Linux. **Não foi testado:** o executável do Windows montado com
+  `ISS_GAME_MODULE=ON` (só o CI compila) e o jogo rodando no Windows por esse caminho. O CI
+  roda o autoteste (módulo de mentira montado pelo tcc, carregado pelo executável, com uma
+  chamada real ao runtime) nos dois sistemas, com PATH limpo.
+- **macOS:** continua no fluxo do clang (o tcc 0.9.27 não gera Mach-O).

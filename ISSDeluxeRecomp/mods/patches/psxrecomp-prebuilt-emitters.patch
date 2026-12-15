@@ -1,0 +1,21 @@
+--- a/psxrecomp_cli.py	2026-12-14 22:48:14.145711060 -0300
++++ b/psxrecomp_cli.py	2026-12-14 22:48:14.172166012 -0300
+@@ -410,6 +410,18 @@
+     Matches setup_project.sh / tools/ci/build_emitters.sh so a GitHub fork can
+     Generate & rebuild without a pre-staged setup-host SDK.
+     """
++    if not force and os.environ.get("PSXRECOMP_PREBUILT_EMITTERS"):
++        # A package that ships the emitters already built (next to the
++        # recompiler sources) and no C++ toolchain: use them as they are. The
++        # packager built them from these very sources, so the "binary predates
++        # the sources" hazard described below does not apply.
++        try:
++            game, bios = find_emitters(project_root)
++            progress.log(f"Emitters ready (prebuilt): {game}, {bios}")
++            return game, bios
++        except FileNotFoundError:
++            pass
++
+     if not force:
+         # With the framework's recompiler sources present, always run the
+         # (incremental) build: a binary that merely exists may predate the

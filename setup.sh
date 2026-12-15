@@ -6,13 +6,22 @@
 #   bash setup.sh ~/Downloads/ISS.zip   aceita .zip, .cue, .bin ou a pasta com o .cue + .bin
 #
 # Opções: --sem-compilar  --sem-modkit  --sem-atalho
+#         --otimizado  compila tudo com clang (15 a 60 minutos): o jogo usa uns 30% menos
+#                 processador. Indicado para computadores fracos.
 #         --sim   instala os programas que faltam sem perguntar (sem terminal, pede a
 #                 senha numa janela pelo pkexec; usado pelo instalador gráfico install.sh)
 #
-# Etapas: confere os programas e o espaço livre, prepara e confere o disco, baixa o
-# framework (submódulos + patches), gera o código C do jogo, compila, extrai os
-# arquivos para o ModKit e cria um atalho no menu de aplicativos.
+# Etapas: confere o computador e o espaço livre, prepara e confere o disco, confere o
+# framework, gera o código C do jogo, compila, extrai os arquivos para o ModKit e cria
+# um atalho no menu de aplicativos.
 # Tudo o que aparece na tela também é gravado em setup.log.
+#
+# Dois jeitos de compilar o código do jogo:
+# - Pacote do Linux (iss-deluxe-recomp-linux.tar.gz): o executável já vem compilado, e
+#   só o código do jogo é compilado aqui, com o tcc que vem no pacote, em 1 a 3 minutos.
+#   Não baixa nada. Se o jogo não rodar assim, o setup refaz sozinho com o clang.
+# - --otimizado, macOS, 'git clone' ou o pacote só de fontes: compila tudo com clang,
+#   como descrito abaixo.
 #
 # Ferramentas de compilação: se o sistema já tem tudo (cmake, ninja, compilador, Python
 # 3.11+ e, no Linux, o SDL3), usa as do sistema. Senão, baixa um pacote portátil (cmake,
@@ -25,14 +34,17 @@ GAME="$ROOT/ISSDeluxeRecomp"
 DISC_DIR="$ROOT/disc"
 EXE="$GAME/build-release/ISSDeluxe_Recompiled"
 LOG="$ROOT/setup.log"
-DISC=""; BUILD=1; MODKIT=1; SHORTCUT=1; SIM=0
+DISC=""; BUILD=1; MODKIT=1; SHORTCUT=1; SIM=0; OTIMIZADO=0; MONTAR=0
+ARGS=("$@")
 for a in "$@"; do
   case "$a" in
+    --otimizado)    OTIMIZADO=1 ;;
+    --montar-pacote) MONTAR=1 ;;   # manutenção/CI: só monta o executável sem o jogo
     --sem-compilar) BUILD=0 ;;
     --sem-modkit)   MODKIT=0 ;;
     --sem-atalho)   SHORTCUT=0 ;;
     --sim)          SIM=1 ;;
-    -h|--help)      sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)      sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*)             echo "Opção desconhecida: $a (use --help)" >&2; exit 1 ;;
     *)              DISC="$a" ;;
   esac
@@ -70,10 +82,45 @@ case "$ROOT" in
         "Mova ou renomeie a pasta para um caminho sem [ ] (ex.: ~/Jogos/iss-deluxe) e rode de novo." ;;
 esac
 
+OS="$(uname -s)"; ARCH="$(uname -m)"; PM=""
+has() { for c in "$@"; do command -v "$c" >/dev/null 2>&1 && return 0; done; return 1; }
+
+# --- Como o código do jogo vai ser compilado ---------------------------------
+# JOGO=modulo: o pacote trouxe o executável pronto (montado com ISS_GAME_MODULE=ON) e as
+# ferramentas dele (Python e tcc em overlay_toolchain/). Só o código do jogo é compilado
+# aqui, num módulo que o executável carrega. JOGO=clang: o fluxo completo de sempre.
+MOD_INFO="$GAME/build-release/modulo"
+MOD_ARQ="$GAME/build-release/issd_jogo.so"
+MOD_PY="$GAME/build-release/overlay_toolchain/python/bin/python3"
+JOGO=clang
+if [ "$OTIMIZADO" = 0 ] && [ "$MONTAR" = 0 ] && [ "$OS" = Linux ] && [ -x "$EXE" ] \
+   && [ -f "$MOD_INFO/abi.txt" ] && [ -x "$MOD_PY" ] && "$MOD_PY" -c 'import sys' >/dev/null 2>&1; then
+  JOGO=modulo   # (se o Python do pacote não rodar neste sistema, segue pelo clang)
+fi
+if [ "$JOGO" = clang ] && [ "$MONTAR" = 0 ] && [ -d "$MOD_INFO" ]; then
+  # O executável pronto dá lugar ao compilado aqui, com o jogo dentro: sem estes
+  # arquivos, uma próxima instalação não o toma por um executável que espera o módulo.
+  rm -rf "$MOD_INFO" "$MOD_ARQ" "$MOD_ARQ.abi"
+fi
+
+if [ "$JOGO" = modulo ]; then
+step "[1/7] Conferindo o computador e o espaço livre (alguns segundos)"
+PY="$MOD_PY"
+ok "executável do jogo e ferramentas do pacote (Python e tcc)"
+# Espaço livre: imagem (270 MB) + C gerado (~2 GB) + módulo e objetos (~900 MB) + ModKit.
+free_kb="$(df -Pk "$ROOT" | awk 'NR==2 {print $4}')"
+free_gb=$(( free_kb / 1024 / 1024 ))
+need_gb=0
+[ -d "$GAME/generated" ] || need_gb=4
+if [ "$free_kb" -lt $(( need_gb * 1024 * 1024 )) ]; then
+  die "Pouco espaço livre: ${free_gb} GB nesta partição. A instalação precisa de uns ${need_gb} GB." \
+      "Libere espaço (esvazie a lixeira, apague downloads antigos) e rode de novo."
+fi
+ok "espaço livre: ${free_gb} GB"
+else
 # --- Programas necessários -------------------------------------------------
 step "[1/7] Conferindo os programas e as ferramentas de compilação (na primeira vez, até 15 minutos)"
 
-OS="$(uname -s)"; ARCH="$(uname -m)"; PM=""
 if [ "$OS" = Darwin ]; then PM=brew
 elif command -v pacman  >/dev/null 2>&1; then PM=pacman
 elif command -v apt-get >/dev/null 2>&1; then PM=apt
@@ -93,7 +140,6 @@ esac
 TC_URL="https://github.com/RetroPortingToolKit/RetroPorting-Toolchains/releases/latest/download/$TC_ASSET"
 
 py_ok() { [ -n "${1:-}" ] && "$1" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' >/dev/null 2>&1; }
-has() { for c in "$@"; do command -v "$c" >/dev/null 2>&1 && return 0; done; return 1; }
 # O sistema já tem tudo para compilar? (no Mac o compilador é conferido à parte)
 native_tools() {
   has cmake && has ninja ninja-build && has cc gcc clang && has c++ g++ clang++ \
@@ -365,6 +411,44 @@ if [ "$MODO" = portatil ]; then
   PY="$TC_PACK/python/bin/python3"
   ok "Python $("$PY" -c 'import platform; print(platform.python_version())') (pacote portátil)"
 fi
+fi   # JOGO=clang
+
+CLI="$GAME/psxrecomp/psxrecomp_cli.py"
+# O clang do pacote compila contra o sysroot dele, mas o CMake também procura
+# bibliotecas opcionais em /usr: o OpenSSL ou o FreeType do sistema entrariam no build
+# com cabeçalhos que o sysroot não tem ("openssl/evp.h file not found"). Sem eles o
+# jogo usa o SHA-256 próprio e o launcher fica sem emoji colorido.
+EXTRA=()
+if [ "$JOGO" = clang ] && [ "$MODO" = portatil ] && [ "$OS" = Linux ]; then
+  EXTRA=(--cmake-extra=-DCMAKE_DISABLE_FIND_PACKAGE_OpenSSL=ON
+         --cmake-extra=-DCMAKE_DISABLE_FIND_PACKAGE_Freetype=ON)
+fi
+
+# --- Manutenção: monta o executável sem o jogo, para o pacote -----------------
+# Usado pelo CI (.github/workflows/package.yml), que não tem o disco: compila o runtime
+# com ISS_GAME_MODULE=ON e o gerador de código, e confere o mecanismo do módulo com um
+# módulo de mentira (ISSDeluxeRecomp/modulo/autoteste). Não precisa de disco.
+if [ "$MONTAR" = 1 ]; then
+  step "[montar-pacote] Compilando o executável sem o jogo e o gerador de código"
+  [ -f "$CLI" ] || die "Framework ausente: $CLI"
+  cd "$GAME"
+  "$PY" "$CLI" rebuild --config game.toml --project-root . --build-dir build-release \
+    --target psx-runtime --exe-basename ISSDeluxe_Recompiled --no-pgo \
+    --cmake-extra=-DISS_GAME_MODULE=ON ${EXTRA[@]+"${EXTRA[@]}"}
+  [ -x "$EXE" ] || die "A compilação terminou, mas o executável não apareceu em:" "    $EXE"
+  "$PY" "$CLI" ensure-emitters --project-root .
+  ok "executável e gerador compilados"
+  step "[montar-pacote] Autoteste do módulo (tcc do pacote, sem código do jogo)"
+  [ -x "$MOD_PY" ] || die "O pacote de overlays não trouxe o Python: $MOD_PY"
+  "$MOD_PY" "$MOD_INFO/construir_modulo.py" --runtime "$GAME/build-release" \
+    --gerado "$GAME/modulo/autoteste" --saida "$GAME/build-release/modulo/autoteste.so"
+  ISS_MODULO_AUTOTESTE=1 ISS_MODULO="$GAME/build-release/modulo/autoteste.so" "$EXE" \
+    || die "O autoteste do módulo falhou: o executável não conversa com um módulo montado pelo tcc."
+  rm -f "$GAME/build-release/modulo/autoteste.so" "$GAME/build-release/modulo/autoteste.so.abi"
+  ok "autoteste do módulo"
+  printf '\n%s✅ Executável pronto para o pacote: %s%s\n' "$G$B" "$GAME/build-release" "$N"
+  exit 0
+fi
 
 # --- Disco -----------------------------------------------------------------
 step "[2/7] Preparando o disco (até 1 minuto)"
@@ -520,8 +604,8 @@ EOF
 ok "disco: $DISC"
 
 # --- Framework -------------------------------------------------------------
-step "[3/7] Baixando o framework e conferindo o disco (1 a 5 minutos, precisa de internet)"
-CLI="$GAME/psxrecomp/psxrecomp_cli.py"
+if [ "$JOGO" = modulo ]; then step "[3/7] Conferindo o pacote e o disco (alguns segundos)"
+else step "[3/7] Baixando o framework e conferindo o disco (1 a 5 minutos, precisa de internet)"; fi
 if [ -e "$ROOT/.git" ]; then
   # Desfaz os patches antes de atualizar: com eles aplicados, o git recusa trocar o
   # commit do submódulo depois de um 'git pull'. Eles são reaplicados logo abaixo.
@@ -583,6 +667,49 @@ rm -f "$CRIADOS"
 ok "disco conferido: é a versão PAL SLES-00511"
 
 # --- Gerar e compilar -------------------------------------------------------
+if [ "$JOGO" = modulo ]; then
+  # O gerador de código vem compilado no pacote (psxrecomp/recompiler/build).
+  export PSXRECOMP_PREBUILT_EMITTERS=1
+  # Carimbo do módulo: identidade do runtime + versão do port. Uma atualização pode mudar
+  # a tradução do jogo (game.toml, seeds) sem mudar o runtime: refaz a cada versão.
+  ABI="$(cat "$MOD_INFO/abi.txt") $(cat "$GAME/VERSION" 2>/dev/null)"
+  recuar() {  # o tcc não deu conta neste computador: refaz tudo com o clang
+    warn "$1"
+    warn "Vou refazer a instalação compilando com o clang (15 a 60 minutos, baixa as ferramentas)."
+    cp -f "$LOG" "$ROOT/setup-tcc.log" 2>/dev/null || true
+    echo "  O registro desta tentativa ficou em: $ROOT/setup-tcc.log"
+    cd "$ROOT"
+    exec bash "$0" --otimizado ${ARGS[@]+"${ARGS[@]}"}
+  }
+  PRONTO=0
+  if [ -f "$MOD_ARQ" ] && [ "$(cat "$MOD_ARQ.abi" 2>/dev/null)" = "$ABI" ]; then
+    step "[4/7] O código do jogo já está traduzido e compilado para esta versão"
+    if "$PY" "$MOD_INFO/construir_modulo.py" --runtime "$GAME/build-release" \
+         --gerado "$GAME/generated" --verificar "$DISC" --so-verificar; then
+      PRONTO=1; ok "módulo do jogo conferido"
+      step "[5/7] Nada a compilar"
+    else
+      warn "O módulo que estava instalado não rodou: vou traduzir e compilar de novo."
+    fi
+  fi
+  if [ "$PRONTO" = 0 ]; then
+    step "[4/7] Traduzindo o jogo para código C (2 a 5 minutos)"
+    "$PY" "$CLI" generate --config game.toml --project-root . --disc "$DISC"
+    ok "código C gerado em ISSDeluxeRecomp/generated/"
+
+    if [ "$BUILD" = 1 ]; then
+      step "[5/7] Compilando o jogo (1 a 3 minutos)"
+      if "$PY" "$MOD_INFO/construir_modulo.py" --runtime "$GAME/build-release" \
+           --gerado "$GAME/generated" --verificar "$DISC" --carimbo "$ABI"; then
+        ok "código do jogo compilado e conferido"
+      else
+        recuar "O código do jogo não compilou ou não rodou com o tcc."
+      fi
+    else
+      step "[5/7] Compilação pulada (--sem-compilar)"
+    fi
+  fi
+else
 step "[4/7] Traduzindo o jogo para código C (2 a 5 minutos)"
 "$PY" "$CLI" generate --config game.toml --project-root . --disc "$DISC"
 ok "código C gerado em ISSDeluxeRecomp/generated/"
@@ -613,22 +740,15 @@ if [ "$BUILD" = 1 ]; then
     echo "  compilando $JOBS partes por vez ($(( LIVRE_MB / 1024 )) GB de memória livre, $NUCLEOS núcleos)"
   fi
   echo "  Aparecem muitas mensagens técnicas e avisos (\"warning\"). Isso é normal."
-  EXTRA=()
-  if [ "$MODO" = portatil ] && [ "$OS" = Linux ]; then
-    # O clang do pacote compila contra o sysroot dele, mas o CMake também procura
-    # bibliotecas opcionais em /usr: o OpenSSL ou o FreeType do sistema entrariam no build
-    # com cabeçalhos que o sysroot não tem ("openssl/evp.h file not found"). Sem eles o
-    # jogo usa o SHA-256 próprio e o launcher fica sem emoji colorido.
-    EXTRA=(--cmake-extra=-DCMAKE_DISABLE_FIND_PACKAGE_OpenSSL=ON
-           --cmake-extra=-DCMAKE_DISABLE_FIND_PACKAGE_Freetype=ON)
-  fi
   "$PY" "$CLI" rebuild --config game.toml --project-root . --build-dir build-release \
-    --target psx-runtime --exe-basename ISSDeluxe_Recompiled --no-pgo ${EXTRA[@]+"${EXTRA[@]}"}
+    --target psx-runtime --exe-basename ISSDeluxe_Recompiled --no-pgo \
+    --cmake-extra=-DISS_GAME_MODULE=OFF ${EXTRA[@]+"${EXTRA[@]}"}
   [ -x "$EXE" ] || die "A compilação terminou, mas o executável não apareceu em:" "    $EXE"
   ok "executável criado"
 else
   step "[5/7] Compilação pulada (--sem-compilar)"
 fi
+fi   # JOGO
 
 # --- ModKit -----------------------------------------------------------------
 if [ "$MODKIT" = 1 ]; then

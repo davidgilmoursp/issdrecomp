@@ -1,5 +1,12 @@
 # Plano: instalar com tcc em vez de clang
 
+> **Situação (14/12/2026):** fases 1, 2, 4, 5 e 7 feitas e testadas no Linux; fase 3
+> (Windows) implementada, com o tcc de Windows testado no wine, mas ainda sem rodar o jogo
+> num Windows de verdade. O Mac ficou no fluxo do clang e o jogo inteiro é beta, então não
+> há grupo de beta separado (fase 6). Resultados em [CONCLUSOES.md](CONCLUSOES.md),
+> seção "Instalação com tcc: módulo do jogo". Custo real medido: +40 a 45% de CPU (não
+> os ~20% estimados abaixo).
+
 Objetivo: o jogador escolhe o disco e o jogo fica pronto em poucos minutos, sem baixar
 compilador, sem 15 a 60 min de compilação e sem estourar a memória. A regra legal não muda:
 o código do jogo continua sendo gerado e compilado na máquina do jogador, a partir do disco

@@ -64,11 +64,12 @@ pt)
   T_EXISTING="O jogo já está na pasta disc do projeto:\n\n%s\n\nQuer usar este?"
   T_BTN_USE="Usar este"; T_BTN_OTHER="Escolher outro"
   T_SUM_EXISTING="Jogo que já está na pasta disc do projeto."
+  T_CONFIRM_RAPIDO="Tudo pronto para instalar.\n\n%s\n\n• O jogo é copiado para a pasta disc do projeto; o arquivo original não muda.\n• Leva de 3 a 10 minutos e não precisa de internet: tudo vem no pacote.\n• Não é preciso instalar mais nada."
   T_CONFIRM="Tudo pronto para instalar.\n\n%s\n\n• O jogo é copiado para a pasta disc do projeto; o arquivo original não muda.\n• Leva de 20 a 45 minutos e precisa de internet.\n• Na primeira vez, baixa as ferramentas de compilação (até 830 MB). Não é preciso instalar mais nada."
   T_BTN_INSTALL="Instalar"; T_BTN_CANCEL="Cancelar"
   T_STARTING="Começando a instalação..."
   T_STEPS="Conferindo os programas e baixando as ferramentas|Preparando o disco|Baixando o framework e conferindo o disco|Traduzindo o jogo para código C|Compilando o jogo (a etapa mais longa)|Extraindo os arquivos para o ModKit|Criando os atalhos"
-  T_COMPILING="Compilando o jogo: parte %s de %s (a etapa mais longa)"
+  T_COMPILING="Compilando o jogo: parte %s de %s"
   T_CANCELLED="Instalação cancelada.\n\nPara continuar depois, abra o instalador de novo: ele aproveita o que já foi feito."
   T_DONE="✅ Instalação concluída!\n\nO jogo está no menu de aplicativos como \"ISS Deluxe Recomp\". Na primeira vez, ligue a Tradução PT-BR na página Mods do launcher.\n\nEditor de times e uniformes (ModKit): bash modkit/modkit.sh"
   T_BTN_PLAY="Jogar agora"; T_BTN_CLOSE="Fechar"
@@ -103,11 +104,12 @@ es)
   T_EXISTING="El juego ya está en la carpeta disc del proyecto:\n\n%s\n\n¿Quieres usar este?"
   T_BTN_USE="Usar este"; T_BTN_OTHER="Elegir otro"
   T_SUM_EXISTING="Juego que ya está en la carpeta disc del proyecto."
+  T_CONFIRM_RAPIDO="Todo listo para instalar.\n\n%s\n\n• El juego se copia a la carpeta disc del proyecto; tu archivo original no cambia.\n• Tarda de 3 a 10 minutos y no necesita internet: todo viene en el paquete.\n• No hace falta instalar nada más."
   T_CONFIRM="Todo listo para instalar.\n\n%s\n\n• El juego se copia a la carpeta disc del proyecto; tu archivo original no cambia.\n• Tarda de 20 a 45 minutos y necesita internet.\n• La primera vez descarga las herramientas de compilación (hasta 830 MB). No hace falta instalar nada más."
   T_BTN_INSTALL="Instalar"; T_BTN_CANCEL="Cancelar"
   T_STARTING="Iniciando la instalación..."
   T_STEPS="Comprobando los programas y descargando las herramientas|Preparando el disco|Descargando el framework y comprobando el disco|Traduciendo el juego a código C|Compilando el juego (el paso más largo)|Extrayendo los archivos para el ModKit|Creando los accesos directos"
-  T_COMPILING="Compilando el juego: parte %s de %s (el paso más largo)"
+  T_COMPILING="Compilando el juego: parte %s de %s"
   T_CANCELLED="Instalación cancelada.\n\nPara continuar más tarde, abre el instalador de nuevo: aprovecha lo que ya se hizo."
   T_DONE="✅ ¡Instalación completada!\n\nEl juego está en el menú de aplicaciones como \"ISS Deluxe Recomp\". La primera vez, revisa la página Mods del launcher.\n\nEditor de equipos y uniformes (ModKit): bash modkit/modkit.sh"
   T_BTN_PLAY="Jugar ahora"; T_BTN_CLOSE="Cerrar"
@@ -142,11 +144,12 @@ es)
   T_EXISTING="The game is already in the project's disc folder:\n\n%s\n\nUse this one?"
   T_BTN_USE="Use this one"; T_BTN_OTHER="Choose another"
   T_SUM_EXISTING="Game already in the project's disc folder."
+  T_CONFIRM_RAPIDO="Ready to install.\n\n%s\n\n• The game is copied to the project's disc folder; your original file is not changed.\n• It takes 3 to 10 minutes and needs no internet connection: everything comes in the package.\n• Nothing else needs to be installed."
   T_CONFIRM="Ready to install.\n\n%s\n\n• The game is copied to the project's disc folder; your original file is not changed.\n• It takes 20 to 45 minutes and needs an internet connection.\n• The first time, it downloads the build tools (up to 830 MB). Nothing else needs to be installed."
   T_BTN_INSTALL="Install"; T_BTN_CANCEL="Cancel"
   T_STARTING="Starting the installation..."
   T_STEPS="Checking the programs and downloading the build tools|Preparing the disc|Downloading the framework and checking the disc|Translating the game into C code|Compiling the game (the longest step)|Extracting the files for the ModKit|Creating the shortcuts"
-  T_COMPILING="Compiling the game: part %s of %s (the longest step)"
+  T_COMPILING="Compiling the game: part %s of %s"
   T_CANCELLED="Installation cancelled.\n\nTo continue later, open the installer again: it reuses what was already done."
   T_DONE="✅ Installation complete!\n\nThe game is in your applications menu as \"ISS Deluxe Recomp\". The first time, check the Mods page in the launcher.\n\nTeam and kit editor (ModKit): bash modkit/modkit.sh"
   T_BTN_PLAY="Play now"; T_BTN_CLOSE="Close"
@@ -409,6 +412,10 @@ if [ "$USAR_DISC" = 0 ]; then
   done
 fi
 
+# Pacote com o executável pronto (Linux): só o código do jogo é compilado, sem baixar nada.
+if [ "$(uname -s)" = Linux ] && [ -f "$ROOT/ISSDeluxeRecomp/build-release/modulo/abi.txt" ]; then
+  T_CONFIRM="$T_CONFIRM_RAPIDO"
+fi
 ask "$(tr_ "$T_CONFIRM" "$RESUMO")" "$T_BTN_INSTALL" "$T_BTN_CANCEL" || exit 0
 
 ARGS=(); [ -n "$DISC" ] && ARGS=("$DISC")

@@ -42,6 +42,7 @@ iss-deluxe/
 │   ├── game.toml              identidade do disco, endereços, configuração do runtime
 │   ├── CMakeLists.txt         build do executável + mods nativos
 │   ├── seeds/                 funções conhecidas para o recompilador
+│   ├── modulo/                ponte executável ↔ módulo do jogo (instalação com tcc)
 │   ├── mods/                  mods nativos, shaders, HUD, tradução, pacotes pré-instalados
 │   ├── psxrecomp/             submódulo: framework (recompilador + runtime)
 │   ├── recomp-ui/             submódulo: launcher e interface
@@ -93,16 +94,34 @@ mods em [ISSDeluxeRecomp/mods/README.md](../ISSDeluxeRecomp/mods/README.md).
 
 ## Pacote para download (instalar sem Git)
 
-Quem não usa Git baixa o `iss-deluxe-recomp.zip` da página de Releases. Ele é o projeto com
-os submódulos e os patches já aplicados (cada submódulo leva um `.patches-applied` com a
-lista, que o setup confere quando a pasta não tem `.git`). Não tem dado nenhum do jogo:
+Quem não usa Git baixa um pacote da página de Releases. Todos são o projeto com os
+submódulos e os patches já aplicados (cada submódulo leva um `.patches-applied` com a
+lista, que o setup confere quando a pasta não tem `.git`). Nenhum tem dado do jogo:
 `installer/make_package.py` recusa disco, BIOS, C gerado, build, saves e dados do ModKit.
 
+| Pacote | O que traz a mais | Como o setup compila o jogo |
+|---|---|---|
+| `iss-deluxe-recomp-windows.zip` | executável sem o código do jogo, gerador compilado, tcc e Python | tcc, 1 a 3 min, sem baixar nada |
+| `iss-deluxe-recomp-linux.tar.gz` | idem | idem |
+| `iss-deluxe-recomp.zip` | nada (só fontes) | clang, 15 a 60 min (Mac; ou `--otimizado`) |
+
+O setup escolhe o caminho pelo que encontra: com `build-release/modulo/abi.txt` e o
+executável no lugar, vai de tcc (módulo `issd_jogo.dll`/`.so`); senão, ou com
+`--otimizado` / `-Otimizado`, compila tudo com clang. Se o tcc falhar, recua sozinho para
+o clang. O executável do pacote é montado no CI por `setup.sh --montar-pacote` /
+`setup.ps1 -MontarPacote` (runtime com `-DISS_GAME_MODULE=ON`, gerador e autoteste do
+módulo, sem disco). Detalhes do módulo em [CONCLUSOES.md](CONCLUSOES.md).
+
+Para testar o módulo sem pacote, num clone: `bash setup.sh --montar-pacote` (troca o
+`build-release` pelo executável sem o jogo) e depois `bash setup.sh`. Variáveis de
+diagnóstico da ponte: `ISS_MODULO=<arquivo>`, `ISS_MODULO_RESUMO=<n>` (hash da execução a
+cada n entradas), `ISS_MODULO_VERIFICA=<n>`, `ISS_MODULO_AUTOTESTE=1`.
+
 - **Publicar:** crie e envie uma tag, por exemplo `git tag v0.2.0 && git push origin v0.2.0`.
-  O workflow `.github/workflows/package.yml` monta o zip e cria a Release com ele. O link
-  `releases/latest/download/iss-deluxe-recomp.zip` (usado no README) sempre aponta para a
-  mais nova. O texto da Release vem de `installer/release-notes.md`.
-- **Testar sem publicar:** Actions → Package → *Run workflow* (o zip fica como artefato), ou
+  O workflow `.github/workflows/package.yml` monta os três pacotes, testa cada um num
+  runner limpo e cria a Release. Os links `releases/latest/download/<pacote>` (usados no
+  README) sempre apontam para a mais nova. O texto da Release vem de `installer/release-notes.md`.
+- **Testar sem publicar:** Actions → Package → *Run workflow* (os pacotes ficam como artefatos), ou
   localmente: `python3 installer/make_package.py dist/iss-deluxe-recomp.zip`. Localmente
   entram também os arquivos novos da raiz ainda não versionados (o script lista quais).
 

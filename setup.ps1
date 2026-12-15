@@ -17,6 +17,14 @@
   Não é preciso instalar Python, Git nem nada: as ferramentas vêm no pacote cmake-clang-v1,
   baixado pelo próprio Windows. Tudo o que aparece na tela também é gravado em setup.log.
 
+  Dois jeitos de compilar o código do jogo (etapas 3 a 5):
+  - Pacote do Windows (iss-deluxe-recomp-windows.zip): o executável já vem compilado, e só
+    o código do jogo é compilado aqui, com o tcc que vem no pacote, em 1 a 3 minutos. Não
+    baixa nada. Se o jogo não rodar assim, o setup refaz sozinho do outro jeito.
+  - -Otimizado, 'git clone' ou o pacote só de fontes: baixa as ferramentas e compila tudo
+    com clang (15 a 60 minutos). O jogo usa uns 30% menos processador: indicado para
+    computadores fracos.
+
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File setup.ps1
   (usa o disco da pasta disc\ ou abre uma janela para escolher o arquivo)
@@ -31,7 +39,9 @@ param(
     [switch]$SemCompilar,   # só gera o C (não roda o rebuild)
     [switch]$SemModKit,     # não extrai os arquivos para o ModKit
     [switch]$SemAtalho,     # não cria o atalho na Área de Trabalho
-    [switch]$Sim            # sem perguntas (usado pelo instalador com janela)
+    [switch]$Sim,           # sem perguntas (usado pelo instalador com janela)
+    [switch]$Otimizado,     # compila tudo com clang (15 a 60 minutos; jogo mais leve)
+    [switch]$MontarPacote   # manutenção/CI: só monta o executável sem o jogo, para o pacote
 )
 $ErrorActionPreference = 'Stop'
 # O build roda passos em arquivos .bat, e o cmd.exe os lê na página de código do
@@ -54,6 +64,16 @@ $Game    = Join-Path $Root 'ISSDeluxeRecomp'
 $DiscDir = Join-Path $Root 'disc'
 $Exe     = Join-Path $Game 'build-release\ISSDeluxe_Recompiled.exe'
 $Log     = Join-Path $Root 'setup.log'
+# Módulo do jogo: o pacote do Windows traz o executável pronto (montado com
+# ISS_GAME_MODULE=ON), o Python (.ferramentas\python) e o tcc (overlay_toolchain\tcc). Só o
+# código do jogo é compilado aqui, num módulo (issd_jogo.dll) que o executável carrega.
+$Build   = Join-Path $Game 'build-release'
+$ModInfo = Join-Path $Build 'modulo'
+$ModArq  = Join-Path $Build 'issd_jogo.dll'
+$ModPy   = Join-Path $Root '.ferramentas\python\python.exe'
+$Modulo  = (-not $Otimizado) -and (-not $MontarPacote) -and (Test-Path -LiteralPath $Exe) -and
+           (Test-Path -LiteralPath (Join-Path $ModInfo 'abi.txt')) -and (Test-Path -LiteralPath $ModPy) -and
+           (Test-Path -LiteralPath (Join-Path $Build 'overlay_toolchain\tcc\tcc.exe'))
 $script:Etapa = 'início'
 
 try { Start-Transcript -LiteralPath $Log -Force | Out-Null } catch { }
@@ -142,6 +162,17 @@ function Expand-PythonDoPacote([string]$Zip, [string]$Dest) {
     } finally { $z.Dispose() }
     if (-not (Test-Path -LiteralPath (Join-Path $Dest 'python\python.exe'))) { throw 'o arquivo não tem python\python.exe' }
 }
+# Roda um programa mostrando a saída e devolve o código de saída (sem parar o setup).
+function Invoke-Codigo([string]$Exe, [string[]]$ArgList) {
+    $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { Invoke-Native $Exe $ArgList | Out-Host; return $LASTEXITCODE } finally { $ErrorActionPreference = $old }
+}
+# O executável pronto dá lugar ao compilado aqui, com o jogo dentro: sem estes arquivos,
+# uma próxima instalação não o toma por um executável que espera o módulo.
+function Remove-Modulo {
+    Remove-Item -LiteralPath $ModInfo -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $ModArq, "$ModArq.abi" -Force -ErrorAction SilentlyContinue
+}
 # Espaço livre (GB) no disco de um caminho.
 function Get-EspacoLivre([string]$Caminho) {
     (New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($Caminho))).AvailableFreeSpace / 1GB
@@ -197,7 +228,9 @@ if ($Root -match '\\OneDrive( - [^\\]*)?(\\|$)' -or
 
 # Espaço livre: imagem (270 MB) + C gerado (~2 GB) + build (~650 MB) + ModKit (~100 MB).
 # As ferramentas (~1 GB, na primeira vez) ficam na pasta do usuário, que pode ser outro disco.
-$TemFerramentas = [bool](Get-PacotesLocais | Select-Object -First 1)
+$TemFerramentas = $Modulo -or [bool](Get-PacotesLocais | Select-Object -First 1)
+if ($Modulo) { Write-Ok 'executável do jogo e ferramentas do pacote (Python e tcc)' }
+elseif (-not $MontarPacote -and (Test-Path -LiteralPath $ModInfo)) { Remove-Modulo }
 $freeGb = [math]::Floor((Get-EspacoLivre $Root))
 $precisa = @{}
 if (-not (Test-Path -LiteralPath (Join-Path $Game 'generated'))) { $precisa[[IO.Path]::GetPathRoot($Root)] = 4 }
@@ -223,6 +256,7 @@ Get-ChildItem -LiteralPath $Game -Recurse -File -Force -ErrorAction SilentlyCont
     ForEach-Object { try { $_.LastWriteTime = $agora } catch { } }
 
 # --- 2. Disco ---------------------------------------------------------------
+if (-not $MontarPacote) {
 Write-Step '[2/7] Preparando o disco (até 1 minuto)'
 New-Item -ItemType Directory -Force $DiscDir | Out-Null
 $Criados = @()   # arquivos copiados para disc\ nesta execução (apagados se o disco for recusado)
@@ -359,8 +393,11 @@ if ($ext -eq '.bin') {
 }
 Write-Ok "disco: $Disc"
 
+}   # -not $MontarPacote
+
 # --- 3. Submódulos, patches e conferência do disco ----------------------------
-Write-Step '[3/7] Baixando as ferramentas e conferindo o disco (na primeira vez, 3 a 10 minutos)'
+if ($Modulo) { Write-Step '[3/7] Conferindo o pacote e o disco (alguns segundos)' }
+else { Write-Step '[3/7] Baixando as ferramentas e conferindo o disco (na primeira vez, 3 a 10 minutos)' }
 $Cli = Join-Path $Game 'psxrecomp\psxrecomp_cli.py'
 if (Test-Path -LiteralPath (Join-Path $Root '.git')) {
     git -C $Root config core.longpaths true
@@ -429,6 +466,7 @@ try {
     # só (cmake-clang-v1). O download é feito pelo Windows (veja Get-Arquivo): o Python não
     # confia nos certificados que um Windows novo ou um antivírus apresentam.
     $Py = $null; $PyArgs = @()
+    $InstalarFerramentas = {
     foreach ($c in Get-PacotesLocais) {
         if ((Test-Native $c @($Cli, 'ensure-toolchain', '--project-root', '.', '--no-download')) -eq 0) { $Py = $c; break }
     }
@@ -483,7 +521,17 @@ try {
         Write-Ok 'ferramentas de compilação instaladas'
     }
     Write-Ok ("Python " + (& $Py -c 'import platform; print(platform.python_version())') + " (do pacote de ferramentas)")
+    }
+    if ($Modulo) {
+        $Py = $ModPy
+        if ((Test-Native $Py @('-c', 'import sys')) -ne 0) {
+            Write-Warn 'O Python que vem no pacote não roda neste computador: vou baixar as ferramentas e compilar com o clang.'
+            $Modulo = $false; Remove-Modulo
+        } else { Write-Ok ("Python " + (& $Py -c 'import platform; print(platform.python_version())') + " (do pacote)") }
+    }
+    if (-not $Modulo) { . $InstalarFerramentas }
 
+    if (-not $MontarPacote) {
     # Confere o disco antes das etapas demoradas (leva menos de 1 segundo).
     $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     Invoke-Native $Py ($PyArgs + @($Cli, 'verify-disc', '--config', 'game.toml', '--project-root', '.', '--disc', $Disc))
@@ -495,7 +543,9 @@ try {
                      'Veja "O meu arquivo do jogo serve?" no README.md.')
     }
     Write-Ok 'disco conferido: é a versão PAL SLES-00511'
+    }
 
+    $BaixarOverlay = {
     # Python embutido e tcc, usados para compilar trechos do jogo carregados do CD
     # (overlays). O psxrecomp aproveita o que estiver no cache se o SHA256 bater; sem
     # eles o jogo funciona, mas esses trechos rodam mais devagar (interpretados).
@@ -529,33 +579,111 @@ try {
         } catch { Write-Warn "Não consegui baixar $(Split-Path -Leaf $dest) ($($_.Exception.Message)). O jogo funciona, com alguns trechos mais lentos." }
     }
 
-    Write-Step '[4/7] Traduzindo o jogo para código C (2 a 5 minutos)'
-    Invoke-Checked $Py ($PyArgs + @($Cli, 'generate', '--config', 'game.toml', '--project-root', '.', '--disc', $Disc))
-    Write-Ok 'código C gerado em ISSDeluxeRecomp\generated\'
+    }
+    if (-not $Modulo) { . $BaixarOverlay }
 
-    if (-not $SemCompilar) {
-        Write-Step '[5/7] Compilando o jogo (15 a 60 minutos, a etapa mais longa)'
-        # Cada compilação do clang usa até ~0,5 GB de RAM (medido nas partes de 14 MB do C
-        # gerado). Uma por núcleo, num PC de 8 GB com 8 a 16 núcleos, enche a memória: o
-        # Windows passa a usar o disco e a compilação parece travada. Limita pela memória livre.
-        if (-not $env:CMAKE_BUILD_PARALLEL_LEVEL) {
-            $nucleos = [Environment]::ProcessorCount
-            $livreGb = 0
-            try { $livreGb = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB } catch { }
-            $porRam = $(if ($livreGb -gt 0) { [math]::Max(1, [math]::Floor(($livreGb - 1) / 0.7)) } else { 2 })
-            $env:CMAKE_BUILD_PARALLEL_LEVEL = [string][math]::Min($nucleos, $porRam)
-            Write-Host ("  compilando $($env:CMAKE_BUILD_PARALLEL_LEVEL) partes por vez " +
-                        "($([math]::Round($livreGb, 1)) GB de memória livre, $nucleos núcleos)")
-        }
-        Write-Host '  Aparecem muitas mensagens técnicas e avisos ("warning"). Isso é normal.'
+    # --- Manutenção: monta o executável sem o jogo, para o pacote ----------------
+    # Usado pelo CI (.github/workflows/package.yml), que não tem o disco: compila o runtime
+    # com ISS_GAME_MODULE=ON e o gerador de código, guarda o Python das ferramentas em
+    # .ferramentas\python e confere o mecanismo do módulo com um módulo de mentira.
+    if ($MontarPacote) {
+        Write-Step '[montar-pacote] Compilando o executável sem o jogo e o gerador de código'
         Invoke-Checked $Py ($PyArgs + @($Cli, 'rebuild', '--config', 'game.toml', '--project-root', '.',
             '--build-dir', 'build-release', '--target', 'psx-runtime',
-            '--exe-basename', 'ISSDeluxe_Recompiled', '--no-pgo'))
-        if (-not (Test-Path -LiteralPath $Exe)) {
-            Stop-Setup @('A compilação terminou, mas o executável não apareceu em:', "    $Exe")
+            '--exe-basename', 'ISSDeluxe_Recompiled', '--no-pgo', '--cmake-extra=-DISS_GAME_MODULE=ON'))
+        if (-not (Test-Path -LiteralPath $Exe)) { Stop-Setup @('O executável não apareceu em:', "    $Exe") }
+        Invoke-Checked $Py ($PyArgs + @($Cli, 'ensure-emitters', '--project-root', '.'))
+        Write-Ok 'executável e gerador compilados'
+        if ($Py -ne $ModPy) {
+            Remove-Item -LiteralPath (Split-Path -Parent $ModPy) -Recurse -Force -ErrorAction SilentlyContinue
+            New-Item -ItemType Directory -Force (Split-Path -Parent (Split-Path -Parent $ModPy)) | Out-Null
+            Copy-Item -LiteralPath (Split-Path -Parent $Py) -Destination (Split-Path -Parent $ModPy) -Recurse
         }
-        Write-Ok 'executável criado'
-    } else { Write-Step '[5/7] Compilação pulada (-SemCompilar)' }
+        Write-Step '[montar-pacote] Autoteste do módulo (tcc do pacote, sem código do jogo)'
+        $teste = Join-Path $ModInfo 'autoteste.dll'
+        Invoke-Checked $ModPy @((Join-Path $ModInfo 'construir_modulo.py'), '--runtime', $Build,
+            '--gerado', (Join-Path $Game 'modulo\autoteste'), '--saida', $teste)
+        $env:ISS_MODULO_AUTOTESTE = '1'; $env:ISS_MODULO = $teste
+        $c = Invoke-Codigo $Exe @()
+        $env:ISS_MODULO_AUTOTESTE = $null; $env:ISS_MODULO = $null
+        if ($c -ne 0) { Stop-Setup @("O autoteste do módulo falhou (código $c): o executável não conversa com um módulo montado pelo tcc.") }
+        Remove-Item -LiteralPath $teste, "$teste.abi" -Force -ErrorAction SilentlyContinue
+        Write-Ok 'autoteste do módulo'
+        Write-Host "`nExecutável pronto para o pacote: $Build" -ForegroundColor Green
+        try { Stop-Transcript | Out-Null } catch { }
+        exit 0
+    }
+
+    $feito = $false
+    if ($Modulo) {
+        # O gerador de código vem compilado no pacote (psxrecomp\recompiler\build).
+        $env:PSXRECOMP_PREBUILT_EMITTERS = '1'
+        # Carimbo do módulo: identidade do runtime + versão do port. Uma atualização pode
+        # mudar a tradução do jogo (game.toml, seeds) sem mudar o runtime: refaz a cada versão.
+        $abi = (Get-Content -LiteralPath (Join-Path $ModInfo 'abi.txt') -Raw).Trim() + ' ' +
+               (Get-Content -LiteralPath (Join-Path $Game 'VERSION') -Raw).Trim()
+        $montar = @((Join-Path $ModInfo 'construir_modulo.py'), '--runtime', $Build,
+                    '--gerado', (Join-Path $Game 'generated'), '--verificar', $Disc)
+        if ((Test-Path -LiteralPath $ModArq) -and (Test-Path -LiteralPath "$ModArq.abi") -and
+            ((Get-Content -LiteralPath "$ModArq.abi" -Raw).Trim() -eq $abi)) {
+            Write-Step '[4/7] O código do jogo já está traduzido e compilado para esta versão'
+            if ((Invoke-Codigo $Py ($montar + @('--so-verificar'))) -eq 0) {
+                Write-Ok 'módulo do jogo conferido'
+                Write-Step '[5/7] Nada a compilar'
+                $feito = $true
+            } else { Write-Warn 'O módulo que estava instalado não rodou: vou traduzir e compilar de novo.' }
+        }
+        if (-not $feito) {
+            Write-Step '[4/7] Traduzindo o jogo para código C (2 a 5 minutos)'
+            if ((Invoke-Codigo $Py @($Cli, 'generate', '--config', 'game.toml', '--project-root', '.', '--disc', $Disc)) -eq 0) {
+                Write-Ok 'código C gerado em ISSDeluxeRecomp\generated\'
+                if ($SemCompilar) { Write-Step '[5/7] Compilação pulada (-SemCompilar)'; $feito = $true }
+                else {
+                    Write-Step '[5/7] Compilando o jogo (1 a 3 minutos)'
+                    if ((Invoke-Codigo $Py ($montar + @('--carimbo', $abi))) -eq 0) { Write-Ok 'código do jogo compilado e conferido'; $feito = $true }
+                }
+            }
+        }
+        if (-not $feito) {
+            # O tcc não deu conta neste computador: refaz tudo com o clang, nesta mesma execução.
+            Write-Warn 'O código do jogo não compilou ou não rodou com o tcc.'
+            Write-Warn 'Vou refazer a instalação compilando com o clang (15 a 60 minutos, baixa as ferramentas).'
+            $env:PSXRECOMP_PREBUILT_EMITTERS = $null
+            $Modulo = $false; Remove-Modulo
+            Write-Step '[3/7] Baixando as ferramentas (na primeira vez, 3 a 10 minutos)'
+            . $InstalarFerramentas
+            . $BaixarOverlay
+        }
+    }
+    if (-not $feito) {
+        Write-Step '[4/7] Traduzindo o jogo para código C (2 a 5 minutos)'
+        Invoke-Checked $Py ($PyArgs + @($Cli, 'generate', '--config', 'game.toml', '--project-root', '.', '--disc', $Disc))
+        Write-Ok 'código C gerado em ISSDeluxeRecomp\generated\'
+
+        if (-not $SemCompilar) {
+            Write-Step '[5/7] Compilando o jogo (15 a 60 minutos, a etapa mais longa)'
+            # Cada compilação do clang usa até ~0,5 GB de RAM (medido nas partes de 14 MB do C
+            # gerado). Uma por núcleo, num PC de 8 GB com 8 a 16 núcleos, enche a memória: o
+            # Windows passa a usar o disco e a compilação parece travada. Limita pela memória livre.
+            if (-not $env:CMAKE_BUILD_PARALLEL_LEVEL) {
+                $nucleos = [Environment]::ProcessorCount
+                $livreGb = 0
+                try { $livreGb = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB } catch { }
+                $porRam = $(if ($livreGb -gt 0) { [math]::Max(1, [math]::Floor(($livreGb - 1) / 0.7)) } else { 2 })
+                $env:CMAKE_BUILD_PARALLEL_LEVEL = [string][math]::Min($nucleos, $porRam)
+                Write-Host ("  compilando $($env:CMAKE_BUILD_PARALLEL_LEVEL) partes por vez " +
+                            "($([math]::Round($livreGb, 1)) GB de memória livre, $nucleos núcleos)")
+            }
+            Write-Host '  Aparecem muitas mensagens técnicas e avisos ("warning"). Isso é normal.'
+            Invoke-Checked $Py ($PyArgs + @($Cli, 'rebuild', '--config', 'game.toml', '--project-root', '.',
+                '--build-dir', 'build-release', '--target', 'psx-runtime',
+                '--exe-basename', 'ISSDeluxe_Recompiled', '--no-pgo', '--cmake-extra=-DISS_GAME_MODULE=OFF'))
+            if (-not (Test-Path -LiteralPath $Exe)) {
+                Stop-Setup @('A compilação terminou, mas o executável não apareceu em:', "    $Exe")
+            }
+            Write-Ok 'executável criado'
+        } else { Write-Step '[5/7] Compilação pulada (-SemCompilar)' }
+    }
 } finally { Pop-Location }
 
 # --- 6. ModKit --------------------------------------------------------------

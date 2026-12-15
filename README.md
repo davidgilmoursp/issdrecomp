@@ -21,10 +21,11 @@ Confira se você tem tudo:
 
 - ✅ **O arquivo do jogo**: um `.zip`, ou uma pasta com o par `.bin` + `.cue`, da **versão europeia**
   (código **SLES-00511**). [Como saber se o meu serve?](#o-meu-arquivo-do-jogo-serve)
-- ✅ **6 GB livres** no computador (8 GB no Linux, na primeira vez)
-- ✅ **Internet** durante a instalação. **Não** é preciso instalar Python, Git nem nenhum outro
-  programa: o instalador baixa sozinho as ferramentas de que precisa.
-- ✅ **De 20 a 45 minutos** (14 min num PC de 16 threads com Linux). Quase todo o tempo é só esperar.
+- ✅ **4 GB livres** no computador
+- ✅ **Não** é preciso instalar Python, Git nem nenhum outro programa. No Windows e no Linux
+  o pacote já traz tudo, e a instalação **não usa a internet**.
+- ✅ **De 3 a 10 minutos** no Windows e no Linux (30 segundos num PC de 16 threads com
+  Linux). No Mac, de 20 a 45 minutos, com internet.
 
 Agora escolha o seu sistema e siga os passos **na ordem**:
 
@@ -39,12 +40,12 @@ Agora escolha o seu sistema e siga os passos **na ordem**:
 
 ### Passo 1: baixe o pacote
 
-Clique para baixar: **[iss-deluxe-recomp.zip](https://github.com/issdrecomp/issdrecomp/releases/latest/download/iss-deluxe-recomp.zip)**
-(uns 40 MB). Ele vai para a pasta **Downloads**.
+Clique para baixar: **[iss-deluxe-recomp-windows.zip](https://github.com/issdrecomp/issdrecomp/releases/latest/download/iss-deluxe-recomp-windows.zip)**.
+Ele vai para a pasta **Downloads**.
 
 ### Passo 2: extraia
 
-1. Abra a pasta **Downloads**, clique com o **botão direito** em `iss-deluxe-recomp.zip` e
+1. Abra a pasta **Downloads**, clique com o **botão direito** em `iss-deluxe-recomp-windows.zip` e
    escolha **Extrair Tudo...**.
 2. No campo do destino, apague o que estiver escrito e digite **`C:\Jogos`**. Clique em
    **Extrair**.
@@ -84,10 +85,10 @@ Abre a janela do instalador, no idioma do Windows. Para trocar entre **portuguê
      instalação deve recusá-lo ([o meu arquivo serve?](#o-meu-arquivo-do-jogo-serve));
    - em **vermelho**: a mensagem diz o que falta (por exemplo, o `.bin` longe do `.cue`).
 4. Clique em **Instalar**. O instalador copia o jogo para a pasta `disc` (o seu arquivo
-   original não muda), baixa as ferramentas de compilação (uns 200 MB, só na primeira vez)
-   e monta tudo sozinho. Não pede permissão de administrador.
-5. Espere a barra chegar ao fim (de 20 a 45 minutos). A etapa mais longa é
-   **"[5/7] Compilando o jogo"**, que mostra *parte 812 de 1101* e assim por diante.
+   original não muda) e monta tudo sozinho, sem baixar nada. Não pede permissão de
+   administrador.
+5. Espere a barra chegar ao fim (de 3 a 10 minutos). A etapa
+   **"[5/7] Compilando o jogo"** mostra *parte 120 de 383* e assim por diante.
    **Mostrar detalhes** mostra tudo o que está acontecendo. Para parar, clique em
    **Cancelar**: depois, abrindo o instalador de novo, ele continua de onde parou.
 
@@ -137,12 +138,12 @@ derivados (computadores de 64 bits, x86_64). Não precisa de senha nem de instal
 
 ### Passo 1: baixe o pacote
 
-Clique para baixar: **[iss-deluxe-recomp.zip](https://github.com/issdrecomp/issdrecomp/releases/latest/download/iss-deluxe-recomp.zip)**
-(uns 40 MB). Ele vai para a pasta **Downloads**.
+Clique para baixar: **[iss-deluxe-recomp-linux.tar.gz](https://github.com/issdrecomp/issdrecomp/releases/latest/download/iss-deluxe-recomp-linux.tar.gz)**
+(uns 75 MB). Ele vai para a pasta **Downloads**.
 
 ### Passo 2: extraia
 
-No gerenciador de arquivos, clique com o **botão direito** em `iss-deluxe-recomp.zip` e
+No gerenciador de arquivos, clique com o **botão direito** em `iss-deluxe-recomp-linux.tar.gz` e
 escolha **Extrair aqui** (no Dolphin, do KDE e do CachyOS: **Extrair → Extrair arquivo
 aqui**). Aparece a pasta **`iss-deluxe`**. Arraste essa pasta para a sua **pasta pessoal**
 (`/home/seunome`).
@@ -169,11 +170,9 @@ As janelas abrem no idioma do sistema. Para escolher o idioma, rode com `--lang`
 2. Escolha o arquivo ou a pasta. A janela já abre na pasta Downloads.
 3. Confira o resumo e clique em **Instalar**. O instalador copia o jogo para a pasta `disc`
    (o seu arquivo original não muda) e monta tudo sozinho.
-4. Na primeira vez, ele baixa as ferramentas de compilação (até 830 MB: compilador, cmake e
-   Python) para a pasta `iss-deluxe/.ferramentas`. Nada é instalado no sistema e **não
-   pede senha**. Se o seu sistema já tiver tudo (cmake, ninja, gcc/clang, Python 3.11+ e
-   SDL3), ele usa o que já está instalado e pula o download.
-5. Espere a barra chegar ao fim (de 20 a 45 minutos). Para parar, clique em **Cancelar**:
+4. O pacote já traz tudo: nada é baixado, nada é instalado no sistema e **não pede
+   senha**.
+5. Espere a barra chegar ao fim (de 3 a 10 minutos). Para parar, clique em **Cancelar**:
    depois, abrindo o instalador de novo, ele continua de onde parou.
 
 Terminou quando aparecer **"✅ Instalação concluída!"**: clique em **Jogar agora**. Se a
@@ -287,13 +286,19 @@ bem mais rápido, porque só o que mudou é refeito.
 
 | Etapa | Tempo | O que acontece |
 |---|---|---|
-| **[1/7]** Conferindo o computador e os programas | segundos (até 15 min na 1ª vez, no Linux e no Mac) | Confere o sistema, a pasta e o espaço livre. No Linux e no Mac, baixa as ferramentas de compilação se o sistema não tiver todas |
+| **[1/7]** Conferindo o computador | segundos | Confere o sistema, a pasta e o espaço livre |
 | **[2/7]** Preparando o disco | até 1 min | Copia o jogo para a pasta `disc`: extrai o `.zip` ou copia o `.cue` e o `.bin` (se você escolheu uma pasta, acha os dois nela) |
-| **[3/7]** Baixando as ferramentas e conferindo o disco | 1 a 10 min | No Windows, baixa as ferramentas de compilação (só na primeira vez). Confere se o jogo é a versão certa |
+| **[3/7]** Conferindo o pacote e o disco | segundos | Confere se o jogo é a versão certa |
 | **[4/7]** Traduzindo o jogo para código C | 1 a 5 min | Converte o jogo do PlayStation em código de PC |
-| **[5/7]** Compilando | 15 a 60 min | **A etapa mais longa.** A barra mostra *parte 812 de 1101*. Nos detalhes aparecem centenas de linhas e avisos: é normal |
+| **[5/7]** Compilando | 1 a 3 min | Transforma esse código no jogo e abre o jogo sem janela por alguns segundos, para conferir. A barra mostra *parte 120 de 383* |
 | **[6/7]** Extraindo os arquivos para o ModKit | ~1 min | Prepara o editor de times e uniformes |
 | **[7/7]** Criando os atalhos | segundos | Atalho no menu (Linux) ou na Área de Trabalho (Windows) |
+
+Esses tempos valem para os pacotes do Windows e do Linux, que já trazem o programa
+compilado: só o código do seu jogo é compilado no seu computador. Se essa compilação rápida
+não funcionar no seu computador, o instalador avisa e refaz sozinho do jeito completo
+(baixa as ferramentas de compilação e leva de 20 a 60 minutos). No Mac, e na
+[instalação otimizada](#-computador-fraco-instalação-otimizada), é sempre o jeito completo.
 
 Pelo terminal (`setup.sh`), no fim aparece um resumo como este (os caminhos mudam conforme
 o seu computador):
@@ -415,8 +420,9 @@ uma cópia`.
 ✘ Pouco espaço livre: 2 GB nesta partição. A instalação precisa de uns 4 GB.
 ```
 
-O jogo montado ocupa uns 4 GB. Na primeira vez, as ferramentas de compilação precisam de
-mais uns 2 GB (no Windows, no disco `C:`) ou 4 GB (no Linux). Esvazie a lixeira, apague downloads antigos e rode de novo. Se a instalação parar no meio
+O jogo montado ocupa uns 4 GB. No Mac e na instalação otimizada, as ferramentas de
+compilação precisam de mais uns 2 GB (no Windows, no disco `C:`) ou 4 GB (no Linux e no
+Mac). Esvazie a lixeira, apague downloads antigos e rode de novo. Se a instalação parar no meio
 com `No space left on device` (ou `Não há espaço disponível`), libere espaço e rode de novo:
 ela continua de onde parou.
 </details>
@@ -451,8 +457,7 @@ novo. Se ainda faltar memória, feche o navegador e outros programas pesados ant
 <summary><b>"Esta pasta está incompleta: falta o framework"</b></summary>
 
 Você baixou o projeto pelo botão **Code → Download ZIP** do GitHub. Esse ZIP vem
-incompleto. Apague a pasta e baixe o pacote do passo 1
-([iss-deluxe-recomp.zip](https://github.com/issdrecomp/issdrecomp/releases/latest/download/iss-deluxe-recomp.zip)).
+incompleto. Apague a pasta e baixe o pacote do passo 1 do seu sistema.
 </details>
 
 <details>
@@ -552,19 +557,40 @@ na instalação. Problemas mais técnicos estão em
 
 ---
 
+## 🐢 Computador fraco? Instalação otimizada
+
+A instalação normal compila o código do jogo em poucos minutos, com um compilador rápido
+(tcc). O jogo fica idêntico, mas usa uns 40% mais processador. Num computador comum isso
+não muda nada. Se o seu é antigo ou fraco e o jogo ficar **lento ou com o som picotando**,
+refaça a instalação no modo otimizado: ele baixa as ferramentas de compilação (200 a
+830 MB) e leva de 20 a 60 minutos, mas o jogo fica mais leve.
+
+- **Windows:** na pasta `C:\Jogos\iss-deluxe`, clique na barra de endereço, digite
+  `powershell` e aperte Enter. Depois rode:
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File setup.ps1 -Otimizado
+  ```
+- **Linux:** no terminal:
+  ```bash
+  bash ~/iss-deluxe/setup.sh --otimizado
+  ```
+
+Quem instala com `git clone`, e quem usa Mac, já instala desse jeito.
+
+---
+
 ## 💾 Saves, atualizar e desinstalar
 
 **Onde ficam os saves:** na pasta `iss-deluxe/ISSDeluxeRecomp/saves/` (arquivos `card1.mcd`
 e `card2.mcd`). A pasta aparece na primeira vez que o jogo salva. Copie essa pasta para
 outro lugar se quiser guardar os seus campeonatos.
 
-**Como atualizar:** baixe o pacote novo
-([iss-deluxe-recomp.zip](https://github.com/issdrecomp/issdrecomp/releases/latest/download/iss-deluxe-recomp.zip))
+**Como atualizar:** baixe o pacote novo do seu sistema
+([Windows](https://github.com/issdrecomp/issdrecomp/releases/latest/download/iss-deluxe-recomp-windows.zip), [Linux](https://github.com/issdrecomp/issdrecomp/releases/latest/download/iss-deluxe-recomp-linux.tar.gz), [Mac](https://github.com/issdrecomp/issdrecomp/releases/latest/download/iss-deluxe-recomp.zip))
 e extraia **no mesmo lugar de antes** (`C:\Jogos` no Windows; a pasta pessoal no Linux e no
 Mac), **substituindo** os arquivos quando o sistema perguntar. Depois abra o instalador: ele
 já sugere o jogo que está na pasta `disc` (no Linux e no Mac, clique em **Usar este**) e
-clique em **Instalar**. Ele só refaz o que mudou (de 1 a 5 minutos, ou mais se o código do
-jogo mudou). Os saves, o disco e os mods são mantidos, porque o pacote não traz essas pastas.
+clique em **Instalar**. Leva de 3 a 10 minutos. Os saves, o disco e os mods são mantidos, porque o pacote não traz essas pastas.
 
 Se você instalou com o Git: `git pull` na pasta `iss-deluxe` e abra o instalador.
 

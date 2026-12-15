@@ -46,6 +46,7 @@ $Textos = @{
     WhereHint = 'The .zip, the .cue or the .bin, or the folder that has them. You can also drag it into this window.'
     BtnFile = 'Choose file...'; BtnFolder = 'Choose folder...'
     Step2 = '2. Install'
+    InfoFast = 'It takes 3 to 10 minutes and needs no internet connection: everything comes in the package. Nothing else needs to be installed. The game is copied to the project''s disc folder; your original file is not changed.'
     Info = 'It takes 20 to 45 minutes and needs an internet connection (the first time it downloads about 200 MB of build tools). Nothing else needs to be installed. The game is copied to the project''s disc folder; your original file is not changed.'
     NeedWin = 'The game needs 64-bit Windows 10 or 11.'
     MoveAsk = "For the installation to work, the installer must be in a simple folder.`n`nProblem: {0}`nCurrent folder: {1}`n`nCopy the installer to {2} and continue from there? The game is built there."
@@ -63,7 +64,7 @@ $Textos = @{
     Steps = @('Checking the computer and free space', 'Preparing the disc', 'Downloading the build tools and checking the disc',
               'Translating the game into C code', 'Compiling the game (the longest step)',
               'Extracting the files for the ModKit', 'Creating the shortcuts')
-    Compiling = 'Compiling the game: part {0} of {1} (the longest step)'
+    Compiling = 'Compiling the game: part {0} of {1}'
     Cancelled = 'Installation cancelled. Click Install to continue later: what was already done is reused.'
     Done = '✅ Installation complete! The "ISS Deluxe Recomp" shortcut is on your Desktop. The first time, check the Mods page in the launcher.'
     Failed = 'The installation stopped. The last messages below usually say what to do. Full log: installer.log'
@@ -95,6 +96,7 @@ $Textos = @{
     WhereHint = 'O .zip, o .cue ou o .bin, ou a pasta onde eles estão. Você também pode arrastá-lo para esta janela.'
     BtnFile = 'Escolher arquivo...'; BtnFolder = 'Escolher pasta...'
     Step2 = '2. Instalar'
+    InfoFast = 'Leva de 3 a 10 minutos e não precisa de internet: tudo vem no pacote. Não é preciso instalar mais nada. O jogo é copiado para a pasta disc do projeto; o arquivo original não muda.'
     Info = 'Leva de 20 a 45 minutos e precisa de internet (na primeira vez, baixa uns 200 MB de ferramentas de compilação). Não é preciso instalar mais nada. O jogo é copiado para a pasta disc do projeto; o arquivo original não muda.'
     NeedWin = 'O jogo precisa do Windows 10 ou 11 de 64 bits.'
     MoveAsk = "Para a instalação funcionar, o instalador precisa ficar numa pasta simples.`n`nProblema: {0}`nPasta atual: {1}`n`nCopiar o instalador para {2} e continuar de lá? O jogo é montado lá."
@@ -112,7 +114,7 @@ $Textos = @{
     Steps = @('Conferindo o computador e o espaço livre', 'Preparando o disco', 'Baixando as ferramentas e conferindo o disco',
               'Traduzindo o jogo para código C', 'Compilando o jogo (a etapa mais longa)',
               'Extraindo os arquivos para o ModKit', 'Criando os atalhos')
-    Compiling = 'Compilando o jogo: parte {0} de {1} (a etapa mais longa)'
+    Compiling = 'Compilando o jogo: parte {0} de {1}'
     Cancelled = 'Instalação cancelada. Clique em Instalar para continuar depois: o que já foi feito é aproveitado.'
     Done = '✅ Instalação concluída! O atalho "ISS Deluxe Recomp" está na Área de Trabalho. Na primeira vez, ligue a Tradução PT-BR na página Mods do launcher.'
     Failed = 'A instalação parou. As últimas mensagens abaixo quase sempre dizem o que fazer (veja também "Deu erro, e agora?" no README). Registro completo: installer.log'
@@ -144,6 +146,7 @@ $Textos = @{
     WhereHint = 'El .zip, el .cue o el .bin, o la carpeta donde están. También puedes arrastrarlo a esta ventana.'
     BtnFile = 'Elegir archivo...'; BtnFolder = 'Elegir carpeta...'
     Step2 = '2. Instalar'
+    InfoFast = 'Tarda de 3 a 10 minutos y no necesita internet: todo viene en el paquete. No hace falta instalar nada más. El juego se copia a la carpeta disc del proyecto; tu archivo original no cambia.'
     Info = 'Tarda de 20 a 45 minutos y necesita internet (la primera vez descarga unos 200 MB de herramientas de compilación). No hace falta instalar nada más. El juego se copia a la carpeta disc del proyecto; tu archivo original no cambia.'
     NeedWin = 'El juego necesita Windows 10 u 11 de 64 bits.'
     MoveAsk = "Para que la instalación funcione, el instalador debe estar en una carpeta simple.`n`nProblema: {0}`nCarpeta actual: {1}`n`n¿Copiar el instalador a {2} y continuar desde allí? El juego se monta allí."
@@ -161,7 +164,7 @@ $Textos = @{
     Steps = @('Comprobando el equipo y el espacio libre', 'Preparando el disco', 'Descargando las herramientas y comprobando el disco',
               'Traduciendo el juego a código C', 'Compilando el juego (el paso más largo)',
               'Extrayendo los archivos para el ModKit', 'Creando los accesos directos')
-    Compiling = 'Compilando el juego: parte {0} de {1} (el paso más largo)'
+    Compiling = 'Compilando el juego: parte {0} de {1}'
     Cancelled = 'Instalación cancelada. Haz clic en Instalar para continuar más tarde: se aprovecha lo que ya se hizo.'
     Done = '✅ ¡Instalación completada! El acceso directo "ISS Deluxe Recomp" está en el Escritorio. La primera vez, revisa la página Mods del launcher.'
     Failed = 'La instalación se detuvo. Los últimos mensajes de abajo casi siempre dicen qué hacer. Registro completo: installer.log'
@@ -481,7 +484,9 @@ function Set-Idioma([string]$codigo) {
     $btnArq.Text = T 'BtnFile'
     $btnPasta.Text = T 'BtnFolder'
     $lbl2.Text = T 'Step2'
-    $lblInfo.Text = T 'Info'
+    # Pacote com o executável pronto: só o código do jogo é compilado (com o tcc), sem baixar nada.
+    $rapido = Test-Path -LiteralPath (Join-Path $Root 'ISSDeluxeRecomp\build-release\modulo\abi.txt')
+    $lblInfo.Text = T $(if ($rapido) { 'InfoFast' } else { 'Info' })
     $btnInstalar.Text = $(if ($script:jaFalhou) { T 'TryAgain' } else { T 'Install' })
     $btnJogar.Text = T 'Play'
     $btnModKit.Text = T 'ModKit'

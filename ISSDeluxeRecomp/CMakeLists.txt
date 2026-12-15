@@ -37,6 +37,23 @@ if(NOT IS_DIRECTORY "${PSX_PRELOADED_MODS}")
     set(PSX_PRELOADED_MODS "NONE")
 endif()
 
+# --- Código do jogo: ligado ao executável ou num módulo à parte ---------------
+# ISS_GAME_MODULE=OFF (padrão): o C gerado (generated/) é compilado junto, com clang.
+#   É o fluxo "otimizado" e o do macOS.
+# ISS_GAME_MODULE=ON: o executável é montado SEM o código do jogo. No lugar do
+#   dispatch gerado entra uma ponte (modulo/iss_modulo_dispatch.c) que carrega
+#   issd_jogo.dll / issd_jogo.so, compilado com o tcc na máquina do jogador por
+#   modulo/construir_modulo.py. É o que vai nos pacotes de Windows e Linux: o
+#   executável sai pronto do CI, que não tem (nem pode ter) o código do jogo.
+option(ISS_GAME_MODULE "Carrega o código do jogo de um módulo compilado com o tcc" OFF)
+if(ISS_GAME_MODULE)
+    set(_iss_gen_marker "modulo/iss_modulo_dispatch.c")
+    set(_iss_gen_glob   "modulo/iss_modulo_carregador_*.c")
+else()
+    set(_iss_gen_marker "generated/SLES_005.11_dispatch.c")
+    set(_iss_gen_glob   "generated/SLES_005.11_full_*.c")
+endif()
+
 psxrecomp_add_game_runtime(psx-runtime
     PRELOADED_MODS_DIR "${PSX_PRELOADED_MODS}"
     # ENABLE_NETPLAY_IF_PRESENT
@@ -52,10 +69,60 @@ psxrecomp_add_game_runtime(psx-runtime
     # Committed game C (psxrecomp_cli.py generate; git add generated). Release
     # CI configures with -DPSXRECOMP_REQUIRE_GAME_C=ON so a checkout without
     # it fails instead of building a setup host.
-    GEN_MARKER "generated/SLES_005.11_dispatch.c"
-    GEN_FULL_GLOB "generated/SLES_005.11_full_*.c"
+    GEN_MARKER "${_iss_gen_marker}"
+    GEN_FULL_GLOB "${_iss_gen_glob}"
     CODEGEN_SETUP_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/codegen_setup.c"
 )
+
+# --- Módulo do jogo: o que construir_modulo.py precisa, ao lado do executável ---
+if(ISS_GAME_MODULE)
+    # Identidade do runtime: muda quando mudam os cabeçalhos que o C gerado inclui,
+    # a fronteira (iss_modulo.h) ou o gerador (pin do framework e patches). Um
+    # módulo compilado para outra identidade é recusado ao carregar.
+    file(GLOB _iss_abi_files
+        "${PSXRECOMP_ROOT}/runtime/include/*.h"
+        "${PSXRECOMP_ROOT}/runtime/include/*.inc"
+        "${CMAKE_CURRENT_SOURCE_DIR}/mods/patches/*.patch")
+    list(SORT _iss_abi_files)
+    list(APPEND _iss_abi_files
+        "${CMAKE_CURRENT_SOURCE_DIR}/modulo/iss_modulo.h"
+        "${CMAKE_CURRENT_SOURCE_DIR}/framework_pins.txt")
+    set(_iss_abi_acc "")
+    foreach(_iss_f IN LISTS _iss_abi_files)
+        if(EXISTS "${_iss_f}")
+            file(READ "${_iss_f}" _iss_txt)
+            # Sem CR: o hash tem de ser o mesmo num checkout com CRLF.
+            string(REPLACE "\r" "" _iss_txt "${_iss_txt}")
+            string(SHA256 _iss_h "${_iss_txt}")
+            string(APPEND _iss_abi_acc "${_iss_h}")
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_iss_f}")
+        endif()
+    endforeach()
+    string(SHA256 _iss_abi "${_iss_abi_acc}")
+    string(SUBSTRING "${_iss_abi}" 0 16 _iss_abi)
+    set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/modulo/iss_modulo_carregador_0.c"
+        APPEND PROPERTY COMPILE_DEFINITIONS "ISS_MODULO_ABI_RUNTIME=\"${_iss_abi}\"")
+    target_include_directories(psx-runtime PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/modulo")
+
+    set(_iss_mod_dir "$<TARGET_FILE_DIR:psx-runtime>/modulo")
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/modulo/abi.txt" CONTENT "${_iss_abi}\n")
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/modulo/defines.txt"
+        CONTENT "$<JOIN:$<TARGET_PROPERTY:psx-runtime,COMPILE_DEFINITIONS>,\n>\n")
+    add_custom_command(TARGET psx-runtime POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${_iss_mod_dir}/include"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${PSXRECOMP_ROOT}/runtime/include" "${_iss_mod_dir}/include"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_CURRENT_BINARY_DIR}/psx_execution/psx-runtime/profile.h"
+            "${_iss_mod_dir}/profile.h"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/modulo/iss_modulo.h"
+            "${CMAKE_CURRENT_SOURCE_DIR}/modulo/iss_modulo_cola.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/modulo/construir_modulo.py"
+            "${_iss_mod_dir}/"
+        COMMENT "Preparando modulo/ (cabeçalhos e definições para o tcc)"
+        VERBATIM)
+endif()
 
 # --- Compilação mais rápida do C gerado (só clang) ---------------------------
 # Nas funções enormes do C traduzido, o passo JumpThreading do LLVM consome ~76%
