@@ -424,35 +424,8 @@ if [ "$JOGO" = clang ] && [ "$MODO" = portatil ] && [ "$OS" = Linux ]; then
          --cmake-extra=-DCMAKE_DISABLE_FIND_PACKAGE_Freetype=ON)
 fi
 
-# --- Manutenção: monta o executável sem o jogo, para o pacote -----------------
-# Usado pelo CI (.github/workflows/package.yml), que não tem o disco: compila o runtime
-# com ISS_GAME_MODULE=ON e o gerador de código, e confere o mecanismo do módulo com um
-# módulo de mentira (ISSDeluxeRecomp/modulo/autoteste). Não precisa de disco.
-if [ "$MONTAR" = 1 ]; then
-  step "[montar-pacote] Compilando o executável sem o jogo e o gerador de código"
-  [ -f "$CLI" ] || die "Framework ausente: $CLI"
-  cd "$GAME"
-  # O gerador vem antes: o rebuild copia para junto do executável o tcc e o Python
-  # (overlay_toolchain), e essa cópia precisa do gerador já compilado.
-  "$PY" "$CLI" ensure-emitters --project-root .
-  "$PY" "$CLI" rebuild --config game.toml --project-root . --build-dir build-release \
-    --target psx-runtime --exe-basename ISSDeluxe_Recompiled --no-pgo \
-    --cmake-extra=-DISS_GAME_MODULE=ON ${EXTRA[@]+"${EXTRA[@]}"}
-  [ -x "$EXE" ] || die "A compilação terminou, mas o executável não apareceu em:" "    $EXE"
-  ok "executável e gerador compilados"
-  step "[montar-pacote] Autoteste do módulo (tcc do pacote, sem código do jogo)"
-  [ -x "$MOD_PY" ] || die "O pacote de overlays não trouxe o Python: $MOD_PY"
-  "$MOD_PY" "$MOD_INFO/construir_modulo.py" --runtime "$GAME/build-release" \
-    --gerado "$GAME/modulo/autoteste" --saida "$GAME/build-release/modulo/autoteste.so"
-  ISS_MODULO_AUTOTESTE=1 ISS_MODULO="$GAME/build-release/modulo/autoteste.so" "$EXE" \
-    || die "O autoteste do módulo falhou: o executável não conversa com um módulo montado pelo tcc."
-  rm -f "$GAME/build-release/modulo/autoteste.so" "$GAME/build-release/modulo/autoteste.so.abi"
-  ok "autoteste do módulo"
-  printf '\n%s✅ Executável pronto para o pacote: %s%s\n' "$G$B" "$GAME/build-release" "$N"
-  exit 0
-fi
-
 # --- Disco -----------------------------------------------------------------
+if [ "$MONTAR" = 0 ]; then
 step "[2/7] Preparando o disco (até 1 minuto)"
 mkdir -p "$DISC_DIR"
 
@@ -604,6 +577,7 @@ print(cue_out)
 EOF
 )" || die "Não foi possível preparar o disco (motivo acima)."
 ok "disco: $DISC"
+fi   # MONTAR = 0
 
 # --- Framework -------------------------------------------------------------
 if [ "$JOGO" = modulo ]; then step "[3/7] Conferindo o pacote e o disco (alguns segundos)"
@@ -655,6 +629,34 @@ for sub in psxrecomp recomp-ui; do
     fi
   done
 done
+
+# --- Manutenção: monta o executável sem o jogo, para o pacote -----------------
+# Usado pelo CI (.github/workflows/package.yml), que não tem o disco: compila o runtime
+# com ISS_GAME_MODULE=ON e o gerador de código, e confere o mecanismo do módulo com um
+# módulo de mentira (ISSDeluxeRecomp/modulo/autoteste). Não precisa de disco.
+if [ "$MONTAR" = 1 ]; then
+  step "[montar-pacote] Compilando o executável sem o jogo e o gerador de código"
+  [ -f "$CLI" ] || die "Framework ausente: $CLI"
+  cd "$GAME"
+  # O gerador vem antes: o rebuild copia para junto do executável o tcc e o Python
+  # (overlay_toolchain), e essa cópia precisa do gerador já compilado.
+  "$PY" "$CLI" ensure-emitters --project-root .
+  "$PY" "$CLI" rebuild --config game.toml --project-root . --build-dir build-release \
+    --target psx-runtime --exe-basename ISSDeluxe_Recompiled --no-pgo \
+    --cmake-extra=-DISS_GAME_MODULE=ON ${EXTRA[@]+"${EXTRA[@]}"}
+  [ -x "$EXE" ] || die "A compilação terminou, mas o executável não apareceu em:" "    $EXE"
+  ok "executável e gerador compilados"
+  step "[montar-pacote] Autoteste do módulo (tcc do pacote, sem código do jogo)"
+  [ -x "$MOD_PY" ] || die "O pacote de overlays não trouxe o Python: $MOD_PY"
+  "$MOD_PY" "$MOD_INFO/construir_modulo.py" --runtime "$GAME/build-release" \
+    --gerado "$GAME/modulo/autoteste" --saida "$GAME/build-release/modulo/autoteste.so"
+  ISS_MODULO_AUTOTESTE=1 ISS_MODULO="$GAME/build-release/modulo/autoteste.so" "$EXE" \
+    || die "O autoteste do módulo falhou: o executável não conversa com um módulo montado pelo tcc."
+  rm -f "$GAME/build-release/modulo/autoteste.so" "$GAME/build-release/modulo/autoteste.so.abi"
+  ok "autoteste do módulo"
+  printf '\n%s✅ Executável pronto para o pacote: %s%s\n' "$G$B" "$GAME/build-release" "$N"
+  exit 0
+fi
 
 # Confere o disco antes das etapas demoradas (leva menos de 1 segundo).
 cd "$GAME"
