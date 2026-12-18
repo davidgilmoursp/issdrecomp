@@ -432,11 +432,13 @@ if [ "$MONTAR" = 1 ]; then
   step "[montar-pacote] Compilando o executável sem o jogo e o gerador de código"
   [ -f "$CLI" ] || die "Framework ausente: $CLI"
   cd "$GAME"
+  # O gerador vem antes: o rebuild copia para junto do executável o tcc e o Python
+  # (overlay_toolchain), e essa cópia precisa do gerador já compilado.
+  "$PY" "$CLI" ensure-emitters --project-root .
   "$PY" "$CLI" rebuild --config game.toml --project-root . --build-dir build-release \
     --target psx-runtime --exe-basename ISSDeluxe_Recompiled --no-pgo \
     --cmake-extra=-DISS_GAME_MODULE=ON ${EXTRA[@]+"${EXTRA[@]}"}
   [ -x "$EXE" ] || die "A compilação terminou, mas o executável não apareceu em:" "    $EXE"
-  "$PY" "$CLI" ensure-emitters --project-root .
   ok "executável e gerador compilados"
   step "[montar-pacote] Autoteste do módulo (tcc do pacote, sem código do jogo)"
   [ -x "$MOD_PY" ] || die "O pacote de overlays não trouxe o Python: $MOD_PY"

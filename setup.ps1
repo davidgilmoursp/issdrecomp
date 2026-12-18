@@ -588,11 +588,16 @@ try {
     # .ferramentas\python e confere o mecanismo do módulo com um módulo de mentira.
     if ($MontarPacote) {
         Write-Step '[montar-pacote] Compilando o executável sem o jogo e o gerador de código'
+        # O gerador vem antes: o rebuild copia para junto do executável o tcc e o Python
+        # (overlay_toolchain), e essa cópia precisa do gerador já compilado.
+        Invoke-Checked $Py ($PyArgs + @($Cli, 'ensure-emitters', '--project-root', '.'))
         Invoke-Checked $Py ($PyArgs + @($Cli, 'rebuild', '--config', 'game.toml', '--project-root', '.',
             '--build-dir', 'build-release', '--target', 'psx-runtime',
             '--exe-basename', 'ISSDeluxe_Recompiled', '--no-pgo', '--cmake-extra=-DISS_GAME_MODULE=ON'))
         if (-not (Test-Path -LiteralPath $Exe)) { Stop-Setup @('O executável não apareceu em:', "    $Exe") }
-        Invoke-Checked $Py ($PyArgs + @($Cli, 'ensure-emitters', '--project-root', '.'))
+        if (-not (Test-Path -LiteralPath (Join-Path $Build 'overlay_toolchain\tcc\tcc.exe'))) {
+            Stop-Setup @('O rebuild não copiou o tcc para junto do executável (overlay_toolchain\tcc).', 'Veja o aviso "overlay toolchain staging failed" acima.')
+        }
         Write-Ok 'executável e gerador compilados'
         if ($Py -ne $ModPy) {
             Remove-Item -LiteralPath (Split-Path -Parent $ModPy) -Recurse -Force -ErrorAction SilentlyContinue
