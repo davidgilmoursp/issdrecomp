@@ -104,9 +104,14 @@ def build(ws: Workspace, folder: str, install: bool = True, enable: bool = True)
     if not mod_files:
         from . import kits
         game_dir = ws.config.get("game_dir") or ""
-        if kits.designs(ws, folder) and install and os.path.isdir(game_dir):
+        if kits.designs(ws, folder) and install:
+            if not os.path.isdir(game_dir):
+                rep.errors.append("pasta do executável do port não encontrada: as estampas dos "
+                                  "uniformes não foram instaladas. Confira a pasta na aba Disco e mods.")
+                return rep
             # só estampas sobre as cores originais: não há pacote de disco, só texturas HD
             rep.warnings.append("nenhum arquivo do disco mudou: instalei só as estampas dos uniformes")
+            _warn_other_install(ws, game_dir, rep)
             _install_kit_prints(ws, folder, game_dir, rep)
             return rep
         rep.errors.append("a pasta do mod não tem nenhum arquivo para substituir")
@@ -253,8 +258,11 @@ def build(ws: Workspace, folder: str, install: bool = True, enable: bool = True)
     if install:
         game_dir = ws.config.get("game_dir") or ""
         if not game_dir or not os.path.isdir(game_dir):
-            rep.warnings.append("pasta do port não configurada: pacote não instalado")
+            # Erro, não aviso: o pacote ficou só em modkit_data/build e o jogo não vai ver nada.
+            rep.errors.append("pasta do executável do port não encontrada: o pacote foi gerado em "
+                              f"{archive}, mas não foi instalado. Confira a pasta na aba Disco e mods.")
         else:
+            _warn_other_install(ws, game_dir, rep)
             dst = os.path.join(game_dir, "mods", "installed", rep.package_id, rep.version)
             if os.path.isdir(dst):
                 shutil.rmtree(dst)
@@ -265,6 +273,15 @@ def build(ws: Workspace, folder: str, install: bool = True, enable: bool = True)
                                 "detail": dst})
             _install_kit_prints(ws, folder, game_dir, rep)
     return rep
+
+
+def _warn_other_install(ws: Workspace, game_dir: str, rep: "BuildReport"):
+    """Avisa quando o mod vai para um port diferente do que acompanha este ModKit."""
+    bundled = ws.bundled_game_dir
+    if bundled and os.path.normcase(os.path.abspath(bundled)) != os.path.normcase(os.path.abspath(game_dir)):
+        rep.warnings.append(f"o mod foi instalado em {game_dir}, que não é o port desta instalação "
+                            f"({bundled}). Se o jogo não mostrar a mudança, troque a pasta na aba "
+                            "Disco e mods.")
 
 
 def _install_kit_prints(ws: Workspace, folder: str, game_dir: str, rep: "BuildReport"):

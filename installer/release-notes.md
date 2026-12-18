@@ -22,52 +22,52 @@ Git, Python ni instalar nada.
 > version, SLES-00511). / El juego no está incluido: necesitas tu propia copia (versión
 > europea, SLES-00511).
 
-## O que mudou na v0.2.0
+## O que mudou na v0.2.1
 
-- **Instalação em poucos minutos, sem internet** (Windows e Linux): o pacote agora traz o
-  programa já compilado. No seu computador, o instalador só traduz o jogo do seu disco e o
-  compila com um compilador rápido que vem no pacote. A etapa que levava de 15 a 60 minutos
-  leva de 1 a 3, usa pouca memória e não baixa mais as ferramentas de compilação.
-- No fim, o instalador abre o jogo sem janela por alguns segundos para conferir. Se não
-  funcionar no seu computador, ele refaz sozinho do jeito antigo (mais demorado).
-- **O jogo é o mesmo, mas usa uns 40% mais processador** do que na instalação antiga. Num
-  computador comum não muda nada. Se o seu é fraco e o jogo ficar lento, use a
-  [instalação otimizada](https://github.com/issdrecomp/issdrecomp#-computador-fraco-instalação-otimizada).
-- No Mac a instalação continua como antes.
+Correções no **ModKit** para quem relatou que as mudanças não apareciam no jogo:
 
-**Já instalou uma versão anterior e o jogo abre?** Não precisa fazer nada.
+- **Instalação movida ou renomeada:** o ModKit guardava o caminho antigo do jogo e
+  instalava os mods num lugar que o jogo não lê, mesmo dizendo que tinha dado certo. Agora
+  ele acha sozinho o jogo que está na mesma pasta que ele.
+- Se a pasta do jogo não for encontrada, **Aplicar no jogo** mostra um erro em vez de
+  "construído e ligado". Se o mod for para outro jogo que não o desta pasta, aparece um aviso.
+- **Uniformes pintados sobre as cores originais** agora vão para o jogo com o botão
+  **Aplicar no jogo**. Antes, o botão ignorava o mod que só tinha essas estampas.
 
-## What's new in v0.2.0
+**Já instalou a v0.2.0?** O jogo não mudou. Para ter as correções, baixe o pacote, copie a
+pasta `modkit` dele por cima da sua e clique em **Aplicar no jogo** com o jogo fechado.
+Seus mods e times continuam na pasta `modkit_data`.
 
-- **Installation in a few minutes, with no internet** (Windows and Linux): the package now
-  ships the program already compiled. On your computer, the installer only translates the
-  game from your disc and compiles it with a fast compiler that comes in the package. The
-  step that took 15 to 60 minutes now takes 1 to 3, uses little memory and no longer
-  downloads the build tools.
-- At the end, the installer opens the game without a window for a few seconds to check it.
-  If it does not work on your computer, it redoes the installation the old (slower) way by
-  itself.
-- **The game is the same, but uses about 40% more CPU** than with the old installation. On
-  an ordinary computer nothing changes. If yours is weak and the game runs slowly, use the
-  [optimized installation](https://github.com/issdrecomp/issdrecomp#-computador-fraco-instalação-otimizada)
-  (`setup.ps1 -Otimizado` on Windows, `setup.sh --otimizado` on Linux).
-- On macOS the installation is the same as before.
+## What's new in v0.2.1
 
-If an earlier version is already installed and the game runs, there is nothing to do.
+**ModKit** fixes for players whose changes did not show up in the game:
 
-## Novedades de la v0.2.0
+- **Moved or renamed installation:** the ModKit kept the old game path and installed mods
+  where the game does not read them, while reporting success. It now finds the game in the
+  same folder as itself.
+- If the game folder is not found, **Aplicar no jogo** (Apply to game) shows an error instead
+  of reporting success. If the mod goes to a game other than the one in this folder, a
+  warning appears.
+- **Kits painted over the original colors** now reach the game through **Aplicar no jogo**.
+  Before, the button skipped a mod that had only these prints.
 
-- **Instalación en pocos minutos, sin internet** (Windows y Linux): el paquete ahora trae
-  el programa ya compilado. En tu equipo, el instalador solo traduce el juego de tu disco y
-  lo compila con un compilador rápido que viene en el paquete. El paso que tardaba de 15 a
-  60 minutos tarda de 1 a 3, usa poca memoria y ya no descarga las herramientas de
-  compilación.
-- Al final, el instalador abre el juego sin ventana unos segundos para comprobarlo. Si no
-  funciona en tu equipo, rehace la instalación solo, de la forma antigua (más lenta).
-- **El juego es el mismo, pero usa un 40% más de procesador** que con la instalación
-  antigua. En un equipo normal no cambia nada. Si el tuyo es lento y el juego va despacio,
-  usa la [instalación optimizada](https://github.com/issdrecomp/issdrecomp#-computador-fraco-instalação-otimizada)
-  (`setup.ps1 -Otimizado` en Windows, `setup.sh --otimizado` en Linux).
-- En macOS la instalación sigue como antes.
+**Already on v0.2.0?** The game itself is unchanged. To get the fixes, download the package,
+copy its `modkit` folder over yours and click **Aplicar no jogo** with the game closed. Your
+mods and teams stay in the `modkit_data` folder.
 
-Si ya tienes instalada una versión anterior y el juego abre, no hay que hacer nada.
+## Novedades de la v0.2.1
+
+Correcciones del **ModKit** para quienes vieron que sus cambios no aparecían en el juego:
+
+- **Instalación movida o renombrada:** el ModKit guardaba la ruta antigua del juego e
+  instalaba los mods donde el juego no los lee, aunque decía que todo había ido bien. Ahora
+  encuentra solo el juego que está en la misma carpeta.
+- Si no encuentra la carpeta del juego, **Aplicar no jogo** (Aplicar en el juego) muestra un
+  error en lugar de indicar que todo salió bien. Si el mod va a otro juego distinto del de esta
+  carpeta, aparece un aviso.
+- **Los uniformes pintados sobre los colores originales** ahora llegan al juego con
+  **Aplicar no jogo**. Antes, el botón ignoraba el mod que solo tenía esos estampados.
+
+**¿Ya tienes la v0.2.0?** El juego no cambió. Para tener las correcciones, descarga el
+paquete, copia su carpeta `modkit` encima de la tuya y pulsa **Aplicar no jogo** con el juego
+cerrado. Tus mods y equipos siguen en la carpeta `modkit_data`.

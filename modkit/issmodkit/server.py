@@ -429,7 +429,9 @@ class Api:
         mod = q.get("mod")
         if mod:
             from .workspace import iter_mod_files
-            if any(True for _ in iter_mod_files(self.ws.mod_dir(mod))):
+            # Um mod só com estampas de uniforme (pintura sobre as cores originais) não tem
+            # arquivo de disco, mas precisa ser construído para as texturas HD irem ao jogo.
+            if any(True for _ in iter_mod_files(self.ws.mod_dir(mod))) or kits.designs(self.ws, mod):
                 out["mod"] = builder.build(self.ws, mod, install=True, enable=True).to_json()
         return out
 

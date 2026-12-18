@@ -45,11 +45,28 @@ class Workspace:
         self.root = os.path.abspath(root)
         os.makedirs(self.root, exist_ok=True)
         os.makedirs(self.mods_dir, exist_ok=True)
-        self.config = _default_config()
+        defaults = _default_config()
+        self.config = dict(defaults)
         if os.path.exists(self.config_path):
             with open(self.config_path, encoding="utf-8") as f:
                 self.config.update(json.load(f))
+        # O config.json guarda caminhos absolutos. Se a instalação foi movida ou renomeada,
+        # eles deixam de existir e o ModKit gravava os mods num lugar que o jogo não lê.
+        # Volta para o caminho ao lado do ModKit quando o gravado sumiu e esse existe.
+        stale = False
+        for k in ("cue", "game_dir"):
+            cur = (self.config.get(k) or "").strip()
+            if cur and not os.path.exists(cur) and defaults.get(k):
+                self.config[k] = defaults[k]
+                stale = True
+        if stale:
+            self.save_config()
         self._index = None
+
+    @property
+    def bundled_game_dir(self) -> str:
+        """Pasta do executável que acompanha este ModKit ("" se não houver)."""
+        return _default_config()["game_dir"]
 
     # ---- caminhos ------------------------------------------------------
     @property
