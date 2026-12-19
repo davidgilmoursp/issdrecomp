@@ -60,6 +60,23 @@ jobs:
       - name: Libraries the executable loads
         run: sudo apt-get update && sudo apt-get install -y libgl1
 
+      # The tcc staged with the executable needs musl's headers. The framework downloads them
+      # from musl.libc.org, which the runners often cannot reach ("Network is unreachable",
+      # 2026-12-19). Fetch them here, with a mirror, and check the framework's pinned SHA-256;
+      # the framework then uses this copy instead of downloading.
+      - name: musl headers for the bundled tcc
+        run: |
+          d=ISSDeluxeRecomp/.cache/overlay-toolchain; f="$d/musl-1.2.5.tar.gz"; mkdir -p "$d"
+          sha=a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4
+          for u in https://musl.libc.org/releases/musl-1.2.5.tar.gz \
+                   https://sources.buildroot.net/musl/musl-1.2.5.tar.gz; do
+            if curl -fsSL -4 --retry 3 -m 120 -o "$f" "$u" && echo "$sha  $f" | sha256sum -c -; then
+              echo "OK: $u"; exit 0
+            fi
+            rm -f "$f"
+          done
+          echo "::error::could not download musl-1.2.5.tar.gz"; exit 1
+
       - name: Build the executable without the game code and run the module self-test
         env:
           ISS_FERRAMENTAS: portatil   # the portable clang has its own sysroot (old glibc)
