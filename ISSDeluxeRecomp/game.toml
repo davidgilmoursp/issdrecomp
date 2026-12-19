@@ -9,7 +9,12 @@ exe = "disc/SLES_005.11"
 disc = "../disc/International Superstar Soccer Deluxe (Europe).cue"
 load_address = "0x80010000"
 entry_pc = "0x8001827C"
-text_size = "0x0016F800"
+# O código do jogo termina em 0x80117B18 (os últimos stubs de BIOS ficam em 0x80117AF8 e
+# 0x80117B08); de 0x80118000 até o fim do executável (0x8017F800) são só dados. Com o
+# tamanho inteiro (0x16F800) o gerador traduzia esses dados como código: 2,1 GB de C,
+# 55 entradas falsas no meio de funções reais e o stub 0x80117B08 caindo no interpretador.
+# Medido em docs/CONCLUSOES.md (v0.3.0): 120 MB de C, mesma CPU, interp=0.
+text_size = "0x00108000"
 stack_base = "0x801FFFF0"
 
 # Digests are for data Track 01 (first BINARY FILE / TRACK 01).

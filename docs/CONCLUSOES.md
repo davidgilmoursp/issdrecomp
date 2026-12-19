@@ -685,3 +685,45 @@ o C do disco do jogador e o compila com o tcc do `overlay_toolchain` num módulo
   roda o autoteste (módulo de mentira montado pelo tcc, carregado pelo executável, com uma
   chamada real ao runtime) nos dois sistemas, com PATH limpo.
 - **macOS:** continua no fluxo do clang (o tcc 0.9.27 não gera Mach-O).
+
+## Código enxuto e IPO (v0.3.0, 19/12/2026)
+
+Teste feito à parte (fora do projeto) e depois aplicado. Máquina: Ryzen 7 5800H, Linux.
+CPU sempre medida em rodadas simultâneas, em ms de CPU por segundo de jogo (abertura e
+demonstração, 240 s); só vale comparar dentro da mesma rodada.
+
+- **`text_size` de 0x16F800 para 0x108000.** O código real termina em `0x80117B18`; o resto
+  do executável (até `0x8017F800`) é dado. O gerador traduzia esses dados como 177 "funções"
+  de ~138 KB cada: 95% do C gerado. Agora: C de 2,1 GB / 380 partes → **120 MB / 95 partes**;
+  `generate` em ~1 s; módulo tcc de 372 MB → **28 MB** em segundos; executável estático de
+  224 MB → 54 MB; instalação completa com clang ~1–2 min em 16 threads (antes 11–20 min).
+  Três sementes caem na região de dados e são descartadas (`0x80142800`, `0x80142A2C`,
+  `0x8017D5D4`). **CPU igual** (±3%): os dados traduzidos nunca rodavam.
+- **Fidelidade:** o build completo tinha 55 entradas falsas no meio de funções reais (ex.:
+  `0x800FB454`, `0x800FB7C8`) e não tinha o stub de BIOS `0x80117B08`, que rodava no
+  interpretador. As entradas falsas mudam onde os blocos são cortados e, com isso, em que
+  instrução uma interrupção é atendida (gravação do quadro 3393: `0x800FB6B4` no completo,
+  `0x800FB82C` no enxuto). As instruções executadas são as mesmas, mas a execução não é
+  bit a bit igual à da v0.2.x: numa rota fixa de controle, enxuto e completo divergem no
+  quadro 3393 (perfil REFERENCE) e no 308 (ENHANCED). O mesmo build rodado duas vezes é
+  idêntico nos 15.810 quadros.
+- **Armadilha nos testes de fidelidade:** o jogo regrava o memory card a cada execução, então
+  rodadas seguidas começam de estados diferentes. Para comparar, copie o mesmo cartão antes
+  de cada execução.
+- **IPO** (`PSX_RUNTIME_IPO`, ThinLTO): executável estático −13 a −16% de CPU; executável do
+  pacote com módulo tcc −9 a −11% (o módulo não passa pelo LTO). Execução idêntica sem IPO
+  nos 15.809 quadros da rota. Link completo: ~1 min, maior processo ~1,1 GB. O
+  `CMakeLists.txt` do jogo liga sozinho quando `check_ipo_supported` aceita; senão segue sem
+  ele.
+- **Pacote 0.3.0 no Linux** (montado como no CI, instalado como jogador): etapas 1–7 sem o
+  ModKit em 5 s; jogo a 50 Hz com 509 ms/s, contra 575 do módulo tcc da 0.2.1 na mesma rodada.
+  `--otimizado`: 65 s.
+- **Atualização na mesma pasta:** o `generate` não apaga partes que a versão nova não gera, e
+  o módulo compila todo `.c` da pasta. O setup agora apaga `generated/` antes de gerar.
+- **Descartado:** PGO dá −17 a −18%, mas o treino precisa do disco (o CI não tem) e o
+  `libclang_rt.profile.a` não vem no pacote portátil. `idle_skip` com os dois pontos do v_wait
+  piorou 5%. Compilar só o módulo com clang -O2 roda como o estático (+1,5%) em 17–31 s, mas
+  o pacote não leva clang. GPU: 5% de uso a 1x e a 2x; não é o gargalo. Um recompilador novo
+  não ajudaria: ~80% da CPU está no runtime, não no código do jogo.
+- **Não testado:** Windows e macOS rodando o jogo (o CI só compila e roda o autoteste), ligas,
+  torneios, pênaltis e save/load durante o jogo.

@@ -6,7 +6,7 @@
 #   bash setup.sh ~/Downloads/ISS.zip   aceita .zip, .cue, .bin ou a pasta com o .cue + .bin
 #
 # Opções: --sem-compilar  --sem-modkit  --sem-atalho
-#         --otimizado  compila tudo com clang (15 a 60 minutos): o jogo usa uns 30% menos
+#         --otimizado  compila tudo com clang (3 a 15 minutos): o jogo usa uns 30% menos
 #                 processador. Indicado para computadores fracos.
 #         --sim   instala os programas que faltam sem perguntar (sem terminal, pede a
 #                 senha numa janela pelo pkexec; usado pelo instalador gráfico install.sh)
@@ -18,7 +18,7 @@
 #
 # Dois jeitos de compilar o código do jogo:
 # - Pacote do Linux (iss-deluxe-recomp-linux.tar.gz): o executável já vem compilado, e
-#   só o código do jogo é compilado aqui, com o tcc que vem no pacote, em 1 a 3 minutos.
+#   só o código do jogo é compilado aqui, com o tcc que vem no pacote, em menos de 1 minuto.
 #   Não baixa nada. Se o jogo não rodar assim, o setup refaz sozinho com o clang.
 # - --otimizado, macOS, 'git clone' ou o pacote só de fontes: compila tudo com clang,
 #   como descrito abaixo.
@@ -107,11 +107,11 @@ if [ "$JOGO" = modulo ]; then
 step "[1/7] Conferindo o computador e o espaço livre (alguns segundos)"
 PY="$MOD_PY"
 ok "executável do jogo e ferramentas do pacote (Python e tcc)"
-# Espaço livre: imagem (270 MB) + C gerado (~2 GB) + módulo e objetos (~900 MB) + ModKit.
+# Espaço livre: imagem (270 MB) + C gerado (~120 MB) + módulo e objetos (~100 MB) + ModKit.
 free_kb="$(df -Pk "$ROOT" | awk 'NR==2 {print $4}')"
 free_gb=$(( free_kb / 1024 / 1024 ))
 need_gb=0
-[ -d "$GAME/generated" ] || need_gb=4
+[ -d "$GAME/generated" ] || need_gb=2
 if [ "$free_kb" -lt $(( need_gb * 1024 * 1024 )) ]; then
   die "Pouco espaço livre: ${free_gb} GB nesta partição. A instalação precisa de uns ${need_gb} GB." \
       "Libere espaço (esvazie a lixeira, apague downloads antigos) e rode de novo."
@@ -271,12 +271,12 @@ if [ "$MODO" = sistema ]; then
   fi
 fi
 
-# Espaço livre: imagem (270 MB) + C gerado (~2 GB) + build (~650 MB) + ModKit (~100 MB),
+# Espaço livre: imagem (270 MB) + C gerado (~120 MB) + build (~300 MB) + ModKit (~100 MB),
 # mais as ferramentas portáteis, se ainda não foram baixadas.
 free_kb="$(df -Pk "$ROOT" | awk 'NR==2 {print $4}')"
 free_gb=$(( free_kb / 1024 / 1024 ))
 need_gb=0
-[ -d "$GAME/generated" ] || need_gb=4
+[ -d "$GAME/generated" ] || need_gb=2
 if [ "$MODO" = portatil ] && [ ! -x "$TC_PACK/bin/cmake" ]; then need_gb=$(( need_gb + TC_GB )); fi
 if [ "$free_kb" -lt $(( need_gb * 1024 * 1024 )) ]; then
   die "Pouco espaço livre: ${free_gb} GB nesta partição. A instalação precisa de uns ${need_gb} GB." \
@@ -679,7 +679,7 @@ if [ "$JOGO" = modulo ]; then
   ABI="$(cat "$MOD_INFO/abi.txt") $(cat "$GAME/VERSION" 2>/dev/null)"
   recuar() {  # o tcc não deu conta neste computador: refaz tudo com o clang
     warn "$1"
-    warn "Vou refazer a instalação compilando com o clang (15 a 60 minutos, baixa as ferramentas)."
+    warn "Vou refazer a instalação compilando com o clang (3 a 15 minutos, baixa as ferramentas)."
     cp -f "$LOG" "$ROOT/setup-tcc.log" 2>/dev/null || true
     echo "  O registro desta tentativa ficou em: $ROOT/setup-tcc.log"
     cd "$ROOT"
@@ -697,12 +697,13 @@ if [ "$JOGO" = modulo ]; then
     fi
   fi
   if [ "$PRONTO" = 0 ]; then
-    step "[4/7] Traduzindo o jogo para código C (2 a 5 minutos)"
+    step "[4/7] Traduzindo o jogo para código C (alguns segundos)"
+    rm -rf "$GAME/generated"   # sobras de outra versão seriam compiladas junto
     "$PY" "$CLI" generate --config game.toml --project-root . --disc "$DISC"
     ok "código C gerado em ISSDeluxeRecomp/generated/"
 
     if [ "$BUILD" = 1 ]; then
-      step "[5/7] Compilando o jogo (1 a 3 minutos)"
+      step "[5/7] Compilando o jogo (até 1 minuto)"
       if "$PY" "$MOD_INFO/construir_modulo.py" --runtime "$GAME/build-release" \
            --gerado "$GAME/generated" --verificar "$DISC" --carimbo "$ABI"; then
         ok "código do jogo compilado e conferido"
@@ -714,12 +715,13 @@ if [ "$JOGO" = modulo ]; then
     fi
   fi
 else
-step "[4/7] Traduzindo o jogo para código C (2 a 5 minutos)"
+step "[4/7] Traduzindo o jogo para código C (alguns segundos)"
+rm -rf "$GAME/generated"   # sobras de outra versão seriam compiladas junto
 "$PY" "$CLI" generate --config game.toml --project-root . --disc "$DISC"
 ok "código C gerado em ISSDeluxeRecomp/generated/"
 
 if [ "$BUILD" = 1 ]; then
-  step "[5/7] Compilando o jogo (15 a 60 minutos, a etapa mais longa)"
+  step "[5/7] Compilando o jogo (3 a 15 minutos, a etapa mais longa)"
   # Cada compilação do clang usa até ~0,5 GB de RAM (medido nas partes de 14 MB do C
   # gerado). Uma por núcleo enche a memória de PCs com 8 GB e muitos núcleos: o sistema
   # passa a usar o disco e a compilação parece travada. Limita pela memória livre.

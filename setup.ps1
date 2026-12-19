@@ -19,10 +19,10 @@
 
   Dois jeitos de compilar o código do jogo (etapas 3 a 5):
   - Pacote do Windows (iss-deluxe-recomp-windows.zip): o executável já vem compilado, e só
-    o código do jogo é compilado aqui, com o tcc que vem no pacote, em 1 a 3 minutos. Não
+    o código do jogo é compilado aqui, com o tcc que vem no pacote, em menos de 1 minuto. Não
     baixa nada. Se o jogo não rodar assim, o setup refaz sozinho do outro jeito.
   - -Otimizado, 'git clone' ou o pacote só de fontes: baixa as ferramentas e compila tudo
-    com clang (15 a 60 minutos). O jogo usa uns 30% menos processador: indicado para
+    com clang (3 a 15 minutos). O jogo usa uns 30% menos processador: indicado para
     computadores fracos.
 
 .EXAMPLE
@@ -40,7 +40,7 @@ param(
     [switch]$SemModKit,     # não extrai os arquivos para o ModKit
     [switch]$SemAtalho,     # não cria o atalho na Área de Trabalho
     [switch]$Sim,           # sem perguntas (usado pelo instalador com janela)
-    [switch]$Otimizado,     # compila tudo com clang (15 a 60 minutos; jogo mais leve)
+    [switch]$Otimizado,     # compila tudo com clang (3 a 15 minutos; jogo mais leve)
     [switch]$MontarPacote   # manutenção/CI: só monta o executável sem o jogo, para o pacote
 )
 $ErrorActionPreference = 'Stop'
@@ -173,6 +173,11 @@ function Remove-Modulo {
     Remove-Item -LiteralPath $ModInfo -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $ModArq, "$ModArq.abi" -Force -ErrorAction SilentlyContinue
 }
+# Apaga o C gerado antes de gerar de novo: sobras de outra versão (partes que a nova não
+# tem mais) seriam compiladas junto. Refazer leva segundos.
+function Remove-Gerado {
+    Remove-Item -LiteralPath (Join-Path $Game 'generated') -Recurse -Force -ErrorAction SilentlyContinue
+}
 # Espaço livre (GB) no disco de um caminho.
 function Get-EspacoLivre([string]$Caminho) {
     (New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($Caminho))).AvailableFreeSpace / 1GB
@@ -226,14 +231,14 @@ if ($Root -match '\\OneDrive( - [^\\]*)?(\\|$)' -or
     Write-Warn 'A pasta do projeto está dentro do OneDrive. Se a instalação falhar, mova a pasta para C:\Jogos.'
 }
 
-# Espaço livre: imagem (270 MB) + C gerado (~2 GB) + build (~650 MB) + ModKit (~100 MB).
+# Espaço livre: imagem (270 MB) + C gerado (~120 MB) + build (~300 MB) + ModKit (~100 MB).
 # As ferramentas (~1 GB, na primeira vez) ficam na pasta do usuário, que pode ser outro disco.
 $TemFerramentas = $Modulo -or [bool](Get-PacotesLocais | Select-Object -First 1)
 if ($Modulo) { Write-Ok 'executável do jogo e ferramentas do pacote (Python e tcc)' }
 elseif (-not $MontarPacote -and (Test-Path -LiteralPath $ModInfo)) { Remove-Modulo }
 $freeGb = [math]::Floor((Get-EspacoLivre $Root))
 $precisa = @{}
-if (-not (Test-Path -LiteralPath (Join-Path $Game 'generated'))) { $precisa[[IO.Path]::GetPathRoot($Root)] = 4 }
+if (-not (Test-Path -LiteralPath (Join-Path $Game 'generated'))) { $precisa[[IO.Path]::GetPathRoot($Root)] = 2 }
 if (-not $TemFerramentas) {
     $d = [IO.Path]::GetPathRoot($HOME)
     $precisa[$d] = $(if ($precisa.ContainsKey($d)) { $precisa[$d] } else { 0 }) + 2
@@ -639,12 +644,13 @@ try {
             } else { Write-Warn 'O módulo que estava instalado não rodou: vou traduzir e compilar de novo.' }
         }
         if (-not $feito) {
-            Write-Step '[4/7] Traduzindo o jogo para código C (2 a 5 minutos)'
+            Write-Step '[4/7] Traduzindo o jogo para código C (alguns segundos)'
+            Remove-Gerado
             if ((Invoke-Codigo $Py @($Cli, 'generate', '--config', 'game.toml', '--project-root', '.', '--disc', $Disc)) -eq 0) {
                 Write-Ok 'código C gerado em ISSDeluxeRecomp\generated\'
                 if ($SemCompilar) { Write-Step '[5/7] Compilação pulada (-SemCompilar)'; $feito = $true }
                 else {
-                    Write-Step '[5/7] Compilando o jogo (1 a 3 minutos)'
+                    Write-Step '[5/7] Compilando o jogo (até 1 minuto)'
                     if ((Invoke-Codigo $Py ($montar + @('--carimbo', $abi))) -eq 0) { Write-Ok 'código do jogo compilado e conferido'; $feito = $true }
                 }
             }
@@ -652,7 +658,7 @@ try {
         if (-not $feito) {
             # O tcc não deu conta neste computador: refaz tudo com o clang, nesta mesma execução.
             Write-Warn 'O código do jogo não compilou ou não rodou com o tcc.'
-            Write-Warn 'Vou refazer a instalação compilando com o clang (15 a 60 minutos, baixa as ferramentas).'
+            Write-Warn 'Vou refazer a instalação compilando com o clang (3 a 15 minutos, baixa as ferramentas).'
             $env:PSXRECOMP_PREBUILT_EMITTERS = $null
             $Modulo = $false; Remove-Modulo
             Write-Step '[3/7] Baixando as ferramentas (na primeira vez, 3 a 10 minutos)'
@@ -661,12 +667,13 @@ try {
         }
     }
     if (-not $feito) {
-        Write-Step '[4/7] Traduzindo o jogo para código C (2 a 5 minutos)'
+        Write-Step '[4/7] Traduzindo o jogo para código C (alguns segundos)'
+        Remove-Gerado
         Invoke-Checked $Py ($PyArgs + @($Cli, 'generate', '--config', 'game.toml', '--project-root', '.', '--disc', $Disc))
         Write-Ok 'código C gerado em ISSDeluxeRecomp\generated\'
 
         if (-not $SemCompilar) {
-            Write-Step '[5/7] Compilando o jogo (15 a 60 minutos, a etapa mais longa)'
+            Write-Step '[5/7] Compilando o jogo (3 a 15 minutos, a etapa mais longa)'
             # Cada compilação do clang usa até ~0,5 GB de RAM (medido nas partes de 14 MB do C
             # gerado). Uma por núcleo, num PC de 8 GB com 8 a 16 núcleos, enche a memória: o
             # Windows passa a usar o disco e a compilação parece travada. Limita pela memória livre.

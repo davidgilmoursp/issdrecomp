@@ -23,6 +23,15 @@ project(ISSDeluxeRecomp LANGUAGES C CXX)
 # endif()
 set(PSX_SETUP_WIZARD ON CACHE BOOL
     "Advertise first-run setup wizard + Generate & rebuild in recomp-ui" FORCE)
+# IPO (otimização no link): o runtime usa 13-16% menos CPU, sem mudar o comportamento
+# (rota de 15.809 quadros idêntica, docs/CONCLUSOES.md). Liga sozinho quando o compilador
+# suporta, para nenhuma instalação falhar por causa dele; para desligar: -DPSX_RUNTIME_IPO=OFF.
+if(NOT DEFINED PSX_RUNTIME_IPO)
+    include(CheckIPOSupported)
+    check_ipo_supported(RESULT _iss_ipo_ok LANGUAGES C CXX)
+    set(PSX_RUNTIME_IPO ${_iss_ipo_ok} CACHE BOOL
+        "IPO/LTO do runtime (ligado quando o compilador suporta)")
+endif()
 include("${PSXRECOMP_ROOT}/runtime/runtime.cmake")
 
 # This project's own mod catalog. The FRAMEWORK stages it -- together with its

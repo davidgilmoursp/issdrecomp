@@ -22,52 +22,51 @@ Git, Python ni instalar nada.
 > version, SLES-00511). / El juego no está incluido: necesitas tu propia copia (versión
 > europea, SLES-00511).
 
-## O que mudou na v0.2.1
+## O que mudou na v0.3.0
 
-Correções no **ModKit** para quem relatou que as mudanças não apareciam no jogo:
+**Instalação muito mais rápida e jogo mais leve.**
 
-- **Instalação movida ou renomeada:** o ModKit guardava o caminho antigo do jogo e
-  instalava os mods num lugar que o jogo não lê, mesmo dizendo que tinha dado certo. Agora
-  ele acha sozinho o jogo que está na mesma pasta que ele.
-- Se a pasta do jogo não for encontrada, **Aplicar no jogo** mostra um erro em vez de
-  "construído e ligado". Se o mod for para outro jogo que não o desta pasta, aparece um aviso.
-- **Uniformes pintados sobre as cores originais** agora vão para o jogo com o botão
-  **Aplicar no jogo**. Antes, o botão ignorava o mod que só tinha essas estampas.
+- **Instalação:** o tradutor deixou de converter, como se fosse programa, a parte do jogo que
+  só tem dados. O código gerado caiu de 2,1 GB para 120 MB: a tradução leva segundos e a
+  compilação, menos de 1 minuto. A instalação otimizada (e a do Mac) caiu de 20–60 minutos
+  para 5–20. Precisa de 2 GB livres em vez de 4.
+- **Jogo mais leve:** o programa agora é otimizado por inteiro na hora de ser montado (IPO).
+  Usa uns 10% menos processador na instalação normal e uns 15% menos na otimizada.
+- **Correção:** um trecho do jogo que rodava no modo lento (interpretado) agora roda compilado.
 
-**Já instalou a v0.2.0?** O jogo não mudou. Para ter as correções, baixe o pacote, copie a
-pasta `modkit` dele por cima da sua e clique em **Aplicar no jogo** com o jogo fechado.
-Seus mods e times continuam na pasta `modkit_data`.
+**Já tem a v0.2.x?** Baixe o pacote novo e instale por cima, na mesma pasta: os saves, o
+disco e os mods são mantidos. O jogo é o mesmo, mas a mesma sequência de botões pode levar a
+jogadas um pouco diferentes das da versão anterior.
 
-## What's new in v0.2.1
+## What's new in v0.3.0
 
-**ModKit** fixes for players whose changes did not show up in the game:
+**Much faster install and a lighter game.**
 
-- **Moved or renamed installation:** the ModKit kept the old game path and installed mods
-  where the game does not read them, while reporting success. It now finds the game in the
-  same folder as itself.
-- If the game folder is not found, **Aplicar no jogo** (Apply to game) shows an error instead
-  of reporting success. If the mod goes to a game other than the one in this folder, a
-  warning appears.
-- **Kits painted over the original colors** now reach the game through **Aplicar no jogo**.
-  Before, the button skipped a mod that had only these prints.
+- **Install:** the translator no longer converts the data-only part of the game as if it were
+  code. The generated code went from 2.1 GB to 120 MB: translating takes seconds and compiling
+  under a minute. The optimized install (and the Mac one) went from 20–60 minutes to 5–20.
+  It needs 2 GB of free space instead of 4.
+- **Lighter game:** the program is now optimized as a whole when it is built (IPO). It uses
+  about 10% less CPU with the normal install and about 15% less with the optimized one.
+- **Fix:** a piece of the game that ran in the slow (interpreted) mode is now compiled.
 
-**Already on v0.2.0?** The game itself is unchanged. To get the fixes, download the package,
-copy its `modkit` folder over yours and click **Aplicar no jogo** with the game closed. Your
-mods and teams stay in the `modkit_data` folder.
+**Already on v0.2.x?** Download the new package and install over it, in the same folder:
+saves, disc and mods are kept. The game is the same, but the same button presses may lead to
+slightly different plays than in the previous version.
 
-## Novedades de la v0.2.1
+## Novedades de la v0.3.0
 
-Correcciones del **ModKit** para quienes vieron que sus cambios no aparecían en el juego:
+**Instalación mucho más rápida y un juego más ligero.**
 
-- **Instalación movida o renombrada:** el ModKit guardaba la ruta antigua del juego e
-  instalaba los mods donde el juego no los lee, aunque decía que todo había ido bien. Ahora
-  encuentra solo el juego que está en la misma carpeta.
-- Si no encuentra la carpeta del juego, **Aplicar no jogo** (Aplicar en el juego) muestra un
-  error en lugar de indicar que todo salió bien. Si el mod va a otro juego distinto del de esta
-  carpeta, aparece un aviso.
-- **Los uniformes pintados sobre los colores originales** ahora llegan al juego con
-  **Aplicar no jogo**. Antes, el botón ignoraba el mod que solo tenía esos estampados.
+- **Instalación:** el traductor ya no convierte como si fuera programa la parte del juego que
+  solo tiene datos. El código generado pasó de 2,1 GB a 120 MB: la traducción tarda segundos y
+  la compilación, menos de un minuto. La instalación optimizada (y la de Mac) pasó de 20–60
+  minutos a 5–20. Necesita 2 GB libres en lugar de 4.
+- **Juego más ligero:** el programa ahora se optimiza entero al montarlo (IPO). Usa cerca de un
+  10% menos de procesador con la instalación normal y un 15% menos con la optimizada.
+- **Corrección:** una parte del juego que corría en modo lento (interpretado) ahora está
+  compilada.
 
-**¿Ya tienes la v0.2.0?** El juego no cambió. Para tener las correcciones, descarga el
-paquete, copia su carpeta `modkit` encima de la tuya y pulsa **Aplicar no jogo** con el juego
-cerrado. Tus mods y equipos siguen en la carpeta `modkit_data`.
+**¿Ya tienes la v0.2.x?** Descarga el paquete nuevo e instálalo encima, en la misma carpeta:
+se conservan las partidas, el disco y los mods. El juego es el mismo, pero la misma secuencia
+de botones puede dar jugadas un poco distintas a las de la versión anterior.

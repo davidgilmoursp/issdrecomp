@@ -101,9 +101,9 @@ lista, que o setup confere quando a pasta não tem `.git`). Nenhum tem dado do j
 
 | Pacote | O que traz a mais | Como o setup compila o jogo |
 |---|---|---|
-| `iss-deluxe-recomp-windows.zip` | executável sem o código do jogo, gerador compilado, tcc e Python | tcc, 1 a 3 min, sem baixar nada |
+| `iss-deluxe-recomp-windows.zip` | executável sem o código do jogo, gerador compilado, tcc e Python | tcc, menos de 1 min, sem baixar nada |
 | `iss-deluxe-recomp-linux.tar.gz` | idem | idem |
-| `iss-deluxe-recomp.zip` | nada (só fontes) | clang, 15 a 60 min (Mac; ou `--otimizado`) |
+| `iss-deluxe-recomp.zip` | nada (só fontes) | clang, 3 a 15 min (Mac; ou `--otimizado`) |
 
 O setup escolhe o caminho pelo que encontra: com `build-release/modulo/abi.txt` e o
 executável no lugar, vai de tcc (módulo `issd_jogo.dll`/`.so`); senão, ou com

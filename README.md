@@ -21,11 +21,11 @@ Confira se você tem tudo:
 
 - ✅ **O arquivo do jogo**: um `.zip`, ou uma pasta com o par `.bin` + `.cue`, da **versão europeia**
   (código **SLES-00511**). [Como saber se o meu serve?](#o-meu-arquivo-do-jogo-serve)
-- ✅ **4 GB livres** no computador
+- ✅ **2 GB livres** no computador
 - ✅ **Não** é preciso instalar Python, Git nem nenhum outro programa. No Windows e no Linux
   o pacote já traz tudo, e a instalação **não usa a internet**.
-- ✅ **De 3 a 10 minutos** no Windows e no Linux (30 segundos num PC de 16 threads com
-  Linux). No Mac, de 20 a 45 minutos, com internet.
+- ✅ **De 1 a 3 minutos** no Windows e no Linux (menos de 1 minuto num PC de 16 threads com
+  Linux). No Mac, de 5 a 20 minutos, com internet.
 
 Agora escolha o seu sistema e siga os passos **na ordem**:
 
@@ -52,7 +52,7 @@ Ele vai para a pasta **Downloads**.
 
 Isso cria a pasta **`C:\Jogos\iss-deluxe`**. Um caminho curto como esse evita problemas na
 compilação (o Windows tem limite para o tamanho dos caminhos), e fora da Área de Trabalho
-e de Documentos o OneDrive não tenta sincronizar os 4 GB do jogo montado.
+e de Documentos o OneDrive não tenta sincronizar o jogo montado.
 
 > Extraiu em outro lugar? Sem problema: se a pasta atrapalhar a instalação (caminho longo,
 > OneDrive, colchetes `[ ]`, ou se você abriu o instalador sem extrair o `.zip`), o
@@ -87,8 +87,8 @@ Abre a janela do instalador, no idioma do Windows. Para trocar entre **portuguê
 4. Clique em **Instalar**. O instalador copia o jogo para a pasta `disc` (o seu arquivo
    original não muda) e monta tudo sozinho, sem baixar nada. Não pede permissão de
    administrador.
-5. Espere a barra chegar ao fim (de 3 a 10 minutos). A etapa
-   **"[5/7] Compilando o jogo"** mostra *parte 120 de 383* e assim por diante.
+5. Espere a barra chegar ao fim (de 1 a 3 minutos). A etapa
+   **"[5/7] Compilando o jogo"** mostra *parte 40 de 98* e assim por diante.
    **Mostrar detalhes** mostra tudo o que está acontecendo. Para parar, clique em
    **Cancelar**: depois, abrindo o instalador de novo, ele continua de onde parou.
 
@@ -172,7 +172,7 @@ As janelas abrem no idioma do sistema. Para escolher o idioma, rode com `--lang`
    (o seu arquivo original não muda) e monta tudo sozinho.
 4. O pacote já traz tudo: nada é baixado, nada é instalado no sistema e **não pede
    senha**.
-5. Espere a barra chegar ao fim (de 3 a 10 minutos). Para parar, clique em **Cancelar**:
+5. Espere a barra chegar ao fim (de 1 a 3 minutos). Para parar, clique em **Cancelar**:
    depois, abrindo o instalador de novo, ele continua de onde parou.
 
 Terminou quando aparecer **"✅ Instalação concluída!"**: clique em **Jogar agora**. Se a
@@ -251,7 +251,7 @@ no fim do comando do Terminal.
    abre uma janela da Apple: clique em **Instalar** e espere. A instalação do jogo continua
    sozinha quando elas terminarem. O resto (cmake, Python) o instalador baixa sozinho: não
    precisa do Homebrew.
-4. Espere aparecer **"✅ Instalação concluída!"** (de 20 a 45 minutos).
+4. Espere aparecer **"✅ Instalação concluída!"** (de 5 a 20 minutos).
 
 ### Passo 4: jogue! ⚽
 
@@ -289,15 +289,15 @@ bem mais rápido, porque só o que mudou é refeito.
 | **[1/7]** Conferindo o computador | segundos | Confere o sistema, a pasta e o espaço livre |
 | **[2/7]** Preparando o disco | até 1 min | Copia o jogo para a pasta `disc`: extrai o `.zip` ou copia o `.cue` e o `.bin` (se você escolheu uma pasta, acha os dois nela) |
 | **[3/7]** Conferindo o pacote e o disco | segundos | Confere se o jogo é a versão certa |
-| **[4/7]** Traduzindo o jogo para código C | 1 a 5 min | Converte o jogo do PlayStation em código de PC |
-| **[5/7]** Compilando | 1 a 3 min | Transforma esse código no jogo e abre o jogo sem janela por alguns segundos, para conferir. A barra mostra *parte 120 de 383* |
+| **[4/7]** Traduzindo o jogo para código C | segundos | Converte o jogo do PlayStation em código de PC |
+| **[5/7]** Compilando | até 1 min | Transforma esse código no jogo e abre o jogo sem janela por alguns segundos, para conferir. A barra mostra *parte 40 de 98* |
 | **[6/7]** Extraindo os arquivos para o ModKit | ~1 min | Prepara o editor de times e uniformes |
 | **[7/7]** Criando os atalhos | segundos | Atalho no menu (Linux) ou na Área de Trabalho (Windows) |
 
 Esses tempos valem para os pacotes do Windows e do Linux, que já trazem o programa
 compilado: só o código do seu jogo é compilado no seu computador. Se essa compilação rápida
 não funcionar no seu computador, o instalador avisa e refaz sozinho do jeito completo
-(baixa as ferramentas de compilação e leva de 20 a 60 minutos). No Mac, e na
+(baixa as ferramentas de compilação e leva de 5 a 20 minutos). No Mac, e na
 [instalação otimizada](#-computador-fraco-instalação-otimizada), é sempre o jeito completo.
 
 Pelo terminal (`setup.sh`), no fim aparece um resumo como este (os caminhos mudam conforme
@@ -417,10 +417,10 @@ uma cópia`.
 <summary><b>"Pouco espaço livre"</b></summary>
 
 ```
-✘ Pouco espaço livre: 2 GB nesta partição. A instalação precisa de uns 4 GB.
+✘ Pouco espaço livre: 2 GB nesta partição. A instalação precisa de uns 2 GB.
 ```
 
-O jogo montado ocupa uns 4 GB. No Mac e na instalação otimizada, as ferramentas de
+O jogo montado ocupa menos de 1 GB; a instalação precisa de uns 2 GB livres. No Mac e na instalação otimizada, as ferramentas de
 compilação precisam de mais uns 2 GB (no Windows, no disco `C:`) ou 4 GB (no Linux e no
 Mac). Esvazie a lixeira, apague downloads antigos e rode de novo. Se a instalação parar no meio
 com `No space left on device` (ou `Não há espaço disponível`), libere espaço e rode de novo:
@@ -559,11 +559,11 @@ na instalação. Problemas mais técnicos estão em
 
 ## 🐢 Computador fraco? Instalação otimizada
 
-A instalação normal compila o código do jogo em poucos minutos, com um compilador rápido
+A instalação normal compila o código do jogo em segundos, com um compilador rápido
 (tcc). O jogo fica idêntico, mas usa uns 40% mais processador. Num computador comum isso
 não muda nada. Se o seu é antigo ou fraco e o jogo ficar **lento ou com o som picotando**,
 refaça a instalação no modo otimizado: ele baixa as ferramentas de compilação (200 a
-830 MB) e leva de 20 a 60 minutos, mas o jogo fica mais leve.
+830 MB) e leva de 5 a 20 minutos, mas o jogo fica mais leve.
 
 - **Windows:** na pasta `C:\Jogos\iss-deluxe`, clique na barra de endereço, digite
   `powershell` e aperte Enter. Depois rode:
@@ -590,7 +590,7 @@ outro lugar se quiser guardar os seus campeonatos.
 e extraia **no mesmo lugar de antes** (`C:\Jogos` no Windows; a pasta pessoal no Linux e no
 Mac), **substituindo** os arquivos quando o sistema perguntar. Depois abra o instalador: ele
 já sugere o jogo que está na pasta `disc` (no Linux e no Mac, clique em **Usar este**) e
-clique em **Instalar**. Leva de 3 a 10 minutos. Os saves, o disco e os mods são mantidos, porque o pacote não traz essas pastas.
+clique em **Instalar**. Leva de 1 a 3 minutos. Os saves, o disco e os mods são mantidos, porque o pacote não traz essas pastas.
 
 Se você instalou com o Git: `git pull` na pasta `iss-deluxe` e abra o instalador.
 
