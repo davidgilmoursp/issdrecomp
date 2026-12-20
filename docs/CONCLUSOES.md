@@ -727,3 +727,21 @@ demonstração, 240 s); só vale comparar dentro da mesma rodada.
   não ajudaria: ~80% da CPU está no runtime, não no código do jogo.
 - **Não testado:** Windows e macOS rodando o jogo (o CI só compila e roda o autoteste), ligas,
   torneios, pênaltis e save/load durante o jogo.
+
+## Sem OpenGL 3.3 o jogo fechava sem mensagem (v0.3.1, 19/12/2026)
+
+- **Sintoma** (teste no Windows 10, instalação da 0.3.0 completa): o Jogar.bat, o atalho e o
+  .exe abriam e fechavam em segundos, sem janela. `psx_last_run_report.json`: SEH
+  0xC0000005, leitura em 0x2C, quadro 0, em `launcher_backend_run` (offset 0x8C5D87).
+- **Causa:** `ImGui_ImplOpenGL3_Init` falha quando o carregador imgl3w acha OpenGL < 2 (o 1.1
+  genérico da Microsoft: sem driver de vídeo, VM sem 3D, Área de Trabalho Remota). O launcher
+  não conferia o retorno; `ImGui_ImplOpenGL3_DestroyFontsTexture()` lia
+  `bd->FontTexture` com `bd == NULL`. O mesmo pacote roda no Wine e no Linux (com GPU).
+- **Correção:** `mods/patches/recomp-ui-opengl-check.patch` confere o Init e GL_VERSION >= 3.3;
+  sem isso mostra uma janela (PT/EN/ES, com GL_VERSION/GL_RENDERER) e devolve
+  `LNG_ACTION_QUIT`. `installer/opengl-check.ps1` faz o teste do SDL (contexto 3.3 core por
+  `wglCreateContextAttribsARB`, janela escondida, processo separado); o instalador avisa e
+  pergunta antes de instalar, e o `setup.ps1` avisa na etapa 1.
+- **Fora daqui:** quando a criação do contexto já falha, o launcher é pulado
+  (`RECOMP_LAUNCHER_RESULT_UNAVAILABLE`) e o runtime segue sem GL (não fecha); isso é do
+  framework.

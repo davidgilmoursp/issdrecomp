@@ -81,6 +81,29 @@ try { Start-Transcript -LiteralPath $Log -Force | Out-Null } catch { }
 function Write-Step($msg) { $script:Etapa = $msg; Write-Host "`n==> $msg" -ForegroundColor Cyan }
 function Write-Ok($msg)   { Write-Host "  [OK] $msg" -ForegroundColor Green }
 function Write-Warn($msg) { Write-Host "  [!] $msg" -ForegroundColor Yellow }
+# OpenGL 3.3: o jogo precisa dele para desenhar a tela. Sem driver de vídeo, numa máquina
+# virtual sem 3D ou pela Área de Trabalho Remota, o Windows só tem o OpenGL 1.1 genérico e o
+# jogo fecha logo ao abrir. installer\opengl-check.ps1 testa num processo separado (um
+# driver com defeito não derruba este script). Devolve $null quando não dá para saber.
+function Test-OpenGl {
+    $teste = Join-Path $Root 'installer\opengl-check.ps1'
+    if (-not (Test-Path -LiteralPath $teste)) { return $null }
+    $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $psi = New-Object Diagnostics.ProcessStartInfo($ps, "-NoProfile -ExecutionPolicy Bypass -File `"$teste`"")
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true
+    try {
+        $p = [Diagnostics.Process]::Start($psi)
+        $saida = $p.StandardOutput.ReadToEndAsync()
+        if (-not $p.WaitForExit(20000)) { try { $p.Kill() } catch { }; return $null }
+        $partes = @("$($saida.Result)".Trim().Split('|'))
+    } catch { return $null }
+    if ($partes[0] -ne 'OK' -and $partes[0] -ne 'FALTA') { return $null }
+    $versao = $(if ($partes.Count -gt 1 -and $partes[1]) { $partes[1] } else { '?' })
+    $placa  = $(if ($partes.Count -gt 2) { $partes[2] } else { '' })
+    [pscustomobject]@{ Ok = ($partes[0] -eq 'OK'); Versao = $versao; Placa = $placa }
+}
 # Mensagem de erro em português, com o que fazer, e encerra.
 function Stop-Setup([string[]]$Lines) {
     Write-Host "`n[X] $($Lines[0])" -ForegroundColor Red
@@ -229,6 +252,18 @@ if (Test-Path -LiteralPath (Join-Path $Root '.git')) {
 if ($Root -match '\\OneDrive( - [^\\]*)?(\\|$)' -or
     ($env:OneDrive -and $Root.StartsWith($env:OneDrive, [StringComparison]::OrdinalIgnoreCase))) {
     Write-Warn 'A pasta do projeto está dentro do OneDrive. Se a instalação falhar, mova a pasta para C:\Jogos.'
+}
+# Só avisa: a instalação continua e passa a valer quando o driver de vídeo for instalado.
+# No -MontarPacote (CI) não há placa de vídeo, e o pacote não depende disso.
+if (-not $MontarPacote) {
+    $gl = Test-OpenGl
+    if ($gl -and $gl.Ok) { Write-Ok "OpenGL $($gl.Versao)" }
+    elseif ($gl) {
+        Write-Warn "Este computador não oferece OpenGL 3.3 (encontrado: $($gl.Versao) $($gl.Placa))."
+        Write-Warn 'Sem ele o jogo fecha logo ao abrir. Instale o driver da placa de vídeo (NVIDIA, AMD'
+        Write-Warn 'ou Intel, ou o Windows Update); em máquina virtual, ligue a aceleração 3D; pela'
+        Write-Warn 'Área de Trabalho Remota o jogo não abre. A instalação continua.'
+    }
 }
 
 # Espaço livre: imagem (270 MB) + C gerado (~120 MB) + build (~300 MB) + ModKit (~100 MB).

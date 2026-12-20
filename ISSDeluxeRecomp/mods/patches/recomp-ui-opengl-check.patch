@@ -1,0 +1,110 @@
+diff --git a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/imgui/launcher_imgui.cpp
+index 994564c..fca5aa0 100644
+--- a/src/common/backends/imgui/launcher_imgui.cpp
++++ b/src/common/backends/imgui/launcher_imgui.cpp
+@@ -15164,6 +15164,84 @@ extern "C" bool launcher_panel_available(const LauncherPanel* p, const LauncherM
+     return p->available ? (p->available(m) != 0) : true;
+ }
+ 
++/* Without OpenGL 3.3 (no GPU driver installed, a VM without 3D acceleration, a
++ * Remote Desktop session) the launcher cannot draw anything. ImGui's GL loader
++ * then refuses to initialise and, unchecked, the first texture call
++ * dereferences its NULL backend data: the program closed with no message.
++ * Detect it up front and tell the player what to do instead. */
++#if defined(_WIN32)
++extern "C" __declspec(dllimport) unsigned short __stdcall GetUserDefaultUILanguage(void);
++#define LNG_GLAPI __stdcall
++#else
++#define LNG_GLAPI
++#endif
++
++static const char* lng_gl_string(unsigned name) {
++    typedef const unsigned char* (LNG_GLAPI *GetStringFn)(unsigned);
++    GetStringFn get = (GetStringFn)SDL_GL_GetProcAddress("glGetString");
++    const unsigned char* v = get ? get(name) : nullptr;
++    return v ? (const char*)v : "";
++}
++
++/* True when the current context reports at least OpenGL 3.3. */
++static bool lng_gl_is_33(void) {
++    int major = 0, minor = 0;
++    if (sscanf(lng_gl_string(0x1F02 /* GL_VERSION */), "%d.%d", &major, &minor) != 2)
++        return false;
++    return major > 3 || (major == 3 && minor >= 3);
++}
++
++static void lng_report_gl_unavailable(SDL_Window* win) {
++    const char* lang = "en";
++#if defined(_WIN32)
++    switch (GetUserDefaultUILanguage() & 0x3FF) {   // PRIMARYLANGID
++        case 0x16: lang = "pt"; break;              // LANG_PORTUGUESE
++        case 0x0A: lang = "es"; break;              // LANG_SPANISH
++    }
++#else
++    const char* env = SDL_getenv("LC_ALL");
++    if (!env || !env[0]) env = SDL_getenv("LC_MESSAGES");
++    if (!env || !env[0]) env = SDL_getenv("LANG");
++    if (env && strncmp(env, "pt", 2) == 0) lang = "pt";
++    else if (env && strncmp(env, "es", 2) == 0) lang = "es";
++#endif
++    const char* found = lng_gl_string(0x1F02);      // GL_VERSION
++    const char* renderer = lng_gl_string(0x1F01);   // GL_RENDERER
++    if (!found[0]) found = "?";
++    const char* title; const char* fmt;
++    if (strcmp(lang, "pt") == 0) {
++        title = "O jogo não pode abrir: falta OpenGL 3.3";
++        fmt = "Este computador não oferece OpenGL 3.3, que o jogo precisa para desenhar a tela.\n\n"
++              "OpenGL encontrado: %s %s\n\n"
++              "O que fazer:\n"
++              "• Instale o driver da placa de vídeo (site da NVIDIA, AMD ou Intel, ou o Windows Update).\n"
++              "• Em máquina virtual, ligue a aceleração 3D.\n"
++              "• Pela Área de Trabalho Remota o jogo não abre: jogue no próprio computador.";
++    } else if (strcmp(lang, "es") == 0) {
++        title = "El juego no puede abrirse: falta OpenGL 3.3";
++        fmt = "Este equipo no ofrece OpenGL 3.3, que el juego necesita para dibujar la pantalla.\n\n"
++              "OpenGL encontrado: %s %s\n\n"
++              "Qué hacer:\n"
++              "• Instala el controlador de la tarjeta de video (sitio de NVIDIA, AMD o Intel, o Windows Update).\n"
++              "• En una máquina virtual, activa la aceleración 3D.\n"
++              "• Por Escritorio remoto el juego no abre: juega en el propio equipo.";
++    } else {
++        title = "The game cannot start: OpenGL 3.3 is missing";
++        fmt = "This computer does not provide OpenGL 3.3, which the game needs to draw the screen.\n\n"
++              "OpenGL found: %s %s\n\n"
++              "What to do:\n"
++              "• Install your graphics card driver (from NVIDIA, AMD or Intel, or Windows Update).\n"
++              "• In a virtual machine, turn on 3D acceleration.\n"
++              "• The game does not open over Remote Desktop: play on the computer itself.";
++    }
++    char msg[1024];
++    snprintf(msg, sizeof(msg), fmt, found, renderer[0] ? renderer : "");
++    std::fprintf(stderr, "[rui] OpenGL 3.3 unavailable (GL_VERSION \"%s\", GL_RENDERER \"%s\")\n",
++                 found, renderer);
++    if (win) SDL_HideWindow(win);
++    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, msg, nullptr);
++}
++
+ extern "C" LngAction launcher_backend_run(LauncherPlatform* p,
+                                           LauncherModel* m,
+                                           const LauncherTheme* th) {
+@@ -15210,10 +15288,18 @@ extern "C" LngAction launcher_backend_run(LauncherPlatform* p,
+     g_th = th;
+     LNG_ImplSDL_InitForOpenGL(p->window, p->gl);
+ #ifdef LNG_GLES2
+-    ImGui_ImplOpenGL3_Init("#version 100");   // GLES 2 GLSL (host ANGLE backend)
++    const bool gl_ok = ImGui_ImplOpenGL3_Init("#version 100");   // GLES 2 GLSL (host ANGLE backend)
+ #else
+-    ImGui_ImplOpenGL3_Init("#version 330");
++    const bool gl_ok = ImGui_ImplOpenGL3_Init("#version 330") && lng_gl_is_33();
+ #endif
++    if (!gl_ok) {
++        lng_report_gl_unavailable(p->window);
++        if (ImGui::GetIO().BackendRendererUserData) ImGui_ImplOpenGL3_Shutdown();
++        LNG_ImplSDL_Shutdown();
++        ImGui::DestroyContext();
++        g_th = nullptr;
++        return LNG_ACTION_QUIT;
++    }
+     launcher_boot_timing_mark("rui:imgui_gl_ready");
+ 
+     // Box art: per-game path from the ABI when given (multi-variant repos

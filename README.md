@@ -22,6 +22,8 @@ Confira se você tem tudo:
 - ✅ **O arquivo do jogo**: um `.zip`, ou uma pasta com o par `.bin` + `.cue`, da **versão europeia**
   (código **SLES-00511**). [Como saber se o meu serve?](#o-meu-arquivo-do-jogo-serve)
 - ✅ **2 GB livres** no computador
+- ✅ **Placa de vídeo com OpenGL 3.3** e o driver dela instalado (qualquer placa ou vídeo
+  integrado dos últimos 10 anos tem). O instalador do Windows confere isso e avisa.
 - ✅ **Não** é preciso instalar Python, Git nem nenhum outro programa. No Windows e no Linux
   o pacote já traz tudo, e a instalação **não usa a internet**.
 - ✅ **De 1 a 3 minutos** no Windows e no Linux (menos de 1 minuto num PC de 16 threads com
@@ -538,6 +540,23 @@ Falta o **zenity**. Instale com a linha do seu sistema e abra o instalador de no
 | Fedora | `sudo dnf install zenity` |
 
 Ou use as perguntas no terminal: `bash ~/iss-deluxe/install.sh --terminal`.
+</details>
+
+<details>
+<summary><b>"Falta OpenGL 3.3" (ou o jogo abre e fecha sem mostrar nada)</b></summary>
+
+O jogo precisa de OpenGL 3.3 para desenhar a tela. O Windows só deixa de oferecer OpenGL 3.3
+nestes casos:
+
+- **o driver da placa de vídeo não está instalado** e o Windows usa o "Adaptador de Vídeo
+  Básico da Microsoft". Para conferir, abra o Gerenciador de Dispositivos e veja
+  "Adaptadores de vídeo". Instale o driver pelo site da NVIDIA, AMD ou Intel, ou pelo
+  Windows Update;
+- **máquina virtual** (VirtualBox, VMware, Hyper-V): ligue a aceleração 3D nas configurações
+  dela;
+- **Área de Trabalho Remota**: o jogo não abre por ela. Jogue no próprio computador.
+
+Não é preciso instalar o jogo de novo: depois de resolver, é só abrir.
 </details>
 
 <details>

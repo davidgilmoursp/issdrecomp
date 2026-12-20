@@ -22,51 +22,42 @@ Git, Python ni instalar nada.
 > version, SLES-00511). / El juego no está incluido: necesitas tu propia copia (versión
 > europea, SLES-00511).
 
-## O que mudou na v0.3.0
+## O que mudou na v0.3.1
 
-**Instalação muito mais rápida e jogo mais leve.**
+**O jogo não fecha mais sem explicação quando falta OpenGL 3.3.**
 
-- **Instalação:** o tradutor deixou de converter, como se fosse programa, a parte do jogo que
-  só tem dados. O código gerado caiu de 2,1 GB para 120 MB: a tradução leva segundos e a
-  compilação, menos de 1 minuto. A instalação otimizada (e a do Mac) caiu de 20–60 minutos
-  para 5–20. Precisa de 2 GB livres em vez de 4.
-- **Jogo mais leve:** o programa agora é otimizado por inteiro na hora de ser montado (IPO).
-  Usa uns 10% menos processador na instalação normal e uns 15% menos na otimizada.
-- **Correção:** um trecho do jogo que rodava no modo lento (interpretado) agora roda compilado.
+- O jogo precisa de OpenGL 3.3 para desenhar a tela. Sem ele (driver de vídeo não instalado,
+  máquina virtual sem 3D, Área de Trabalho Remota), o jogo fechava logo ao abrir, sem
+  nenhuma mensagem. Agora aparece uma janela que explica o problema e diz o que fazer.
+- O instalador do Windows confere o OpenGL antes de instalar e avisa se faltar. Dá para
+  instalar assim mesmo: o jogo passa a abrir depois que o driver for instalado.
 
-**Já tem a v0.2.x?** Baixe o pacote novo e instale por cima, na mesma pasta: os saves, o
-disco e os mods são mantidos. O jogo é o mesmo, mas a mesma sequência de botões pode levar a
-jogadas um pouco diferentes das da versão anterior.
+**Já tem a v0.3.0?** Não é preciso atualizar se o jogo já abre no seu computador. Se quiser,
+instale o pacote novo por cima, na mesma pasta: os saves, o disco e os mods são mantidos.
 
-## What's new in v0.3.0
+## What's new in v0.3.1
 
-**Much faster install and a lighter game.**
+**The game no longer closes without explanation when OpenGL 3.3 is missing.**
 
-- **Install:** the translator no longer converts the data-only part of the game as if it were
-  code. The generated code went from 2.1 GB to 120 MB: translating takes seconds and compiling
-  under a minute. The optimized install (and the Mac one) went from 20–60 minutes to 5–20.
-  It needs 2 GB of free space instead of 4.
-- **Lighter game:** the program is now optimized as a whole when it is built (IPO). It uses
-  about 10% less CPU with the normal install and about 15% less with the optimized one.
-- **Fix:** a piece of the game that ran in the slow (interpreted) mode is now compiled.
+- The game needs OpenGL 3.3 to draw the screen. Without it (no graphics driver installed, a
+  virtual machine without 3D, Remote Desktop), the game closed right after opening, with no
+  message. Now a window explains the problem and what to do.
+- The Windows installer checks OpenGL before installing and warns if it is missing. You can
+  install anyway: the game will open once the driver is installed.
 
-**Already on v0.2.x?** Download the new package and install over it, in the same folder:
-saves, disc and mods are kept. The game is the same, but the same button presses may lead to
-slightly different plays than in the previous version.
+**Already on v0.3.0?** No need to update if the game already opens on your computer. If you
+want, install the new package over it, in the same folder: saves, disc and mods are kept.
 
-## Novedades de la v0.3.0
+## Novedades de la v0.3.1
 
-**Instalación mucho más rápida y un juego más ligero.**
+**El juego ya no se cierra sin explicación cuando falta OpenGL 3.3.**
 
-- **Instalación:** el traductor ya no convierte como si fuera programa la parte del juego que
-  solo tiene datos. El código generado pasó de 2,1 GB a 120 MB: la traducción tarda segundos y
-  la compilación, menos de un minuto. La instalación optimizada (y la de Mac) pasó de 20–60
-  minutos a 5–20. Necesita 2 GB libres en lugar de 4.
-- **Juego más ligero:** el programa ahora se optimiza entero al montarlo (IPO). Usa cerca de un
-  10% menos de procesador con la instalación normal y un 15% menos con la optimizada.
-- **Corrección:** una parte del juego que corría en modo lento (interpretado) ahora está
-  compilada.
+- El juego necesita OpenGL 3.3 para dibujar la pantalla. Sin él (controlador de video sin
+  instalar, máquina virtual sin 3D, Escritorio remoto), el juego se cerraba apenas se abría,
+  sin ningún mensaje. Ahora aparece una ventana que explica el problema y qué hacer.
+- El instalador de Windows comprueba OpenGL antes de instalar y avisa si falta. Puedes
+  instalar de todos modos: el juego abrirá una vez instalado el controlador.
 
-**¿Ya tienes la v0.2.x?** Descarga el paquete nuevo e instálalo encima, en la misma carpeta:
-se conservan las partidas, el disco y los mods. El juego es el mismo, pero la misma secuencia
-de botones puede dar jugadas un poco distintas a las de la versión anterior.
+**¿Ya tienes la v0.3.0?** No hace falta actualizar si el juego ya abre en tu equipo. Si
+quieres, instala el paquete nuevo encima, en la misma carpeta: se conservan las partidas, el
+disco y los mods.

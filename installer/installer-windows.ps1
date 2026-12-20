@@ -89,6 +89,7 @@ $Textos = @{
     ChkWarn = 'Warning: the .bin is not the size of the European version (282,240,000 bytes). The installation will most likely reject it.'
     ChkInDisc = '✔ The game is already in the project''s disc folder.'
     ChkError = 'Could not read the selection: {0}'
+    NoGl = "This computer does not provide OpenGL 3.3, which the game needs to draw the screen. Without it the game closes right after opening.`n`nOpenGL found: {0} {1}`n`nWhat to do:`n• Install your graphics card driver (from NVIDIA, AMD or Intel, or Windows Update).`n• In a virtual machine, turn on 3D acceleration.`n• The game does not open over Remote Desktop: play on the computer itself.`n`nInstall anyway? It will work once the driver is installed."
   }
   pt = @{
     Title = 'Instalador do ISS Deluxe Recomp'
@@ -139,6 +140,7 @@ $Textos = @{
     ChkWarn = 'Atenção: o .bin não tem o tamanho da versão europeia (282.240.000 bytes). A instalação deve recusá-lo.'
     ChkInDisc = '✔ O jogo já está na pasta disc do projeto.'
     ChkError = 'Não consegui ler a escolha: {0}'
+    NoGl = "Este computador não oferece OpenGL 3.3, que o jogo precisa para desenhar a tela. Sem ele, o jogo fecha logo ao abrir.`n`nOpenGL encontrado: {0} {1}`n`nO que fazer:`n• Instale o driver da placa de vídeo (site da NVIDIA, AMD ou Intel, ou o Windows Update).`n• Em máquina virtual, ligue a aceleração 3D.`n• Pela Área de Trabalho Remota o jogo não abre: jogue no próprio computador.`n`nInstalar mesmo assim? O jogo passa a abrir depois que o driver for instalado."
   }
   es = @{
     Title = 'Instalador de ISS Deluxe Recomp'
@@ -189,6 +191,7 @@ $Textos = @{
     ChkWarn = 'Atención: el .bin no tiene el tamaño de la versión europea (282.240.000 bytes). Lo más probable es que la instalación lo rechace.'
     ChkInDisc = '✔ El juego ya está en la carpeta disc del proyecto.'
     ChkError = 'No se pudo leer la selección: {0}'
+    NoGl = "Este equipo no ofrece OpenGL 3.3, que el juego necesita para dibujar la pantalla. Sin él, el juego se cierra apenas se abre.`n`nOpenGL encontrado: {0} {1}`n`nQué hacer:`n• Instala el controlador de la tarjeta de video (sitio de NVIDIA, AMD o Intel, o Windows Update).`n• En una máquina virtual, activa la aceleración 3D.`n• Por Escritorio remoto el juego no abre: juega en el propio equipo.`n`n¿Instalar de todos modos? El juego abrirá una vez instalado el controlador."
   }
 }
 $Idiomas = @(@('en', 'English'), @('pt', 'Português'), @('es', 'Español'))
@@ -201,6 +204,30 @@ function T([string]$chave) { $Textos[$script:lang][$chave] }
 
 function Show-Erro([string]$msg) {
     [void][Windows.Forms.MessageBox]::Show($msg, (T 'Title'), 'OK', 'Error')
+}
+
+# OpenGL 3.3: o jogo precisa dele para desenhar a tela. Sem driver de vídeo, numa máquina
+# virtual sem 3D ou pela Área de Trabalho Remota, o Windows só tem o OpenGL 1.1 genérico e o
+# jogo fecha logo ao abrir. installer\opengl-check.ps1 testa num processo separado (um
+# driver com defeito não derruba este script). Devolve $null quando não dá para saber.
+function Test-OpenGl {
+    $teste = Join-Path $Root 'installer\opengl-check.ps1'
+    if (-not (Test-Path -LiteralPath $teste)) { return $null }
+    $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $psi = New-Object Diagnostics.ProcessStartInfo($ps, "-NoProfile -ExecutionPolicy Bypass -File `"$teste`"")
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true
+    try {
+        $p = [Diagnostics.Process]::Start($psi)
+        $saida = $p.StandardOutput.ReadToEndAsync()
+        if (-not $p.WaitForExit(20000)) { try { $p.Kill() } catch { }; return $null }
+        $partes = @("$($saida.Result)".Trim().Split('|'))
+    } catch { return $null }
+    if ($partes[0] -ne 'OK' -and $partes[0] -ne 'FALTA') { return $null }
+    $versao = $(if ($partes.Count -gt 1 -and $partes[1]) { $partes[1] } else { '?' })
+    $placa  = $(if ($partes.Count -gt 2) { $partes[2] } else { '' })
+    [pscustomobject]@{ Ok = ($partes[0] -eq 'OK'); Versao = $versao; Placa = $placa }
 }
 
 # --- Conferência rápida da escolha (a conferência completa é feita pelo setup) ----
@@ -696,6 +723,13 @@ if (-not (Test-Path -LiteralPath $Setup)) {
 if (-not [Environment]::Is64BitOperatingSystem -or [Environment]::OSVersion.Version.Major -lt 10) {
     Show-Erro (T 'NeedWin')
     exit 1
+}
+# Sem OpenGL 3.3 o jogo não abre: avisa antes de instalar. Dá para continuar, porque a
+# instalação vale depois que o driver de vídeo for instalado.
+$gl = Test-OpenGl
+if ($gl -and -not $gl.Ok) {
+    $resp = [Windows.Forms.MessageBox]::Show(((T 'NoGl') -f $gl.Versao, $gl.Placa), (T 'Title'), 'YesNo', 'Warning')
+    if ($resp -ne 'Yes') { exit 0 }
 }
 $sug = $(if ($Jogo -and (Test-Path -LiteralPath $Jogo)) { $Jogo } else { Find-Sugestao })
 if ($sug) { $txt.Text = $sug }
