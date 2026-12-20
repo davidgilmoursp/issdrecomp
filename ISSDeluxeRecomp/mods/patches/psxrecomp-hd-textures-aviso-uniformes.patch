@@ -1,0 +1,22 @@
+diff --git a/mods/builtin/packages/psx.enhancement.hd-textures/1.0.0/manifest.toml b/mods/builtin/packages/psx.enhancement.hd-textures/1.0.0/manifest.toml
+index c42d9808..19852061 100644
+--- a/mods/builtin/packages/psx.enhancement.hd-textures/1.0.0/manifest.toml
++++ b/mods/builtin/packages/psx.enhancement.hd-textures/1.0.0/manifest.toml
+@@ -3,7 +3,7 @@ id = "psx.enhancement.hd-textures"
+ version = "1.0.0"
+ name = "HD Texture Packs"
+ author = "psxrecomp"
+-description = "Load compatible DuckStation PNG/JPEG/WebP packs with OpenGL or capture originals during gameplay. Exit the game to finish capture PNGs. No artwork is bundled."
++description = "AVISO: os uniformes pintados no ModKit (estampas) são texturas HD; sem este mod ligado, as camisas editadas não aparecem no jogo (só as cores). Load compatible DuckStation PNG/JPEG/WebP packs with OpenGL or capture originals during gameplay. Exit the game to finish capture PNGs. No artwork is bundled."
+ resolver = "declarative"
+ save_compatibility = "shared"
+ 
+@@ -13,7 +13,7 @@ game_id = "*"
+ [[feature]]
+ id = "hd-textures"
+ name = "HD Texture Packs"
+-description = "Disabled by default. Install PNG/JPEG/WebP artwork in replacements, or enable Dump textures to collect originals. Exit the game to finish capture PNGs in dumps. Options apply on Play. OpenGL displays replacements; other backends retain original artwork."
++description = "AVISO: os uniformes pintados no ModKit (estampas) são texturas HD; sem este mod ligado, as camisas editadas não aparecem no jogo (só as cores). Disabled by default. Install PNG/JPEG/WebP artwork in replacements, or enable Dump textures to collect originals. Exit the game to finish capture PNGs in dumps. Options apply on Play. OpenGL displays replacements; other backends retain original artwork."
+ group = "Visual"
+ default_enabled = false
+ 

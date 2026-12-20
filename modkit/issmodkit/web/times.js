@@ -11,12 +11,9 @@
 
   const POS = [[1, "Goleiro"], [2, "Defesa"], [3, "Defesa/meio"], [4, "Meio-campo"], [5, "Meio/ataque"], [6, "Ataque"], [7, "Ataque (7)"]];
   const POS_SHORT = { 1: "GOL", 2: "DEF", 3: "DEF", 4: "MEI", 5: "MEI", 6: "ATA", 7: "ATA" };
-  const PARTS = [["Camisa", [0, 1, 2], [0.65, 0.86, 1]], ["Calção", [3, 4, 5], [0.65, 0.86, 1]], ["Meião", [6, 7], [0.67, 1]]];
   const ICON_STAR = `<svg viewBox="0 0 8 8" aria-hidden="true"><path fill="currentColor" d="M3 0h2v2h3v2H6v1h1v3H5V7H3v1H1V5h1V4H0V2h3z"/></svg>`;
   const ICON_PEN = `<svg viewBox="0 0 8 8" aria-hidden="true"><path fill="currentColor" d="M6 0h1v1h1v1H7v1H6v1H5v1H4v1H3v1H2v1H0V6h1V5h1V4h1V3h1V2h1V1h1z"/></svg>`;
 
-  const hex2 = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0");
-  const shade = (hex, k) => "#" + [1, 3, 5].map((i) => hex2(parseInt(hex.slice(i, i + 2), 16) * k)).join("");
   const imgSrc = (k, tipo, escala) => "/api/times/img.png?" + qs({ ...(k.id ? { id: k.id } : { sel: k.sel }), tipo, escala, v: ver });
   const flagCss = (k, escala) => `background-image:url('${imgSrc(k, "bandeira", escala)}')`;
   const keyHash = (k) => k.id ? `times/id/${encodeURIComponent(k.id)}` : `times/sel/${k.sel}`;
@@ -156,8 +153,8 @@
     $("#ed-base").value = cur.base;
     previews();
     renderSquad();
-    renderKits();
     renderLooks();
+    guard(renderKits);
   }
 
   function previews() {
@@ -223,8 +220,8 @@
     });
   }
 
-  // ---- uniformes (8 cores: camisa x3, calção x3, meião x2)
-  // Boneco de pré-visualização (desenho próprio do ModKit, 12x18):
+  // ---- uniformes: desenho do molde (kitpaint.js) + 8 cores (camisa x3, calção x3, meião x2)
+  // Boneco de pré-visualização das aparências (desenho próprio do ModKit, 12x18):
   // H cabelo, E/F/f pele clara/média/escura, T/M/D camisa, L/P/p calção, K/k meião, B chuteira.
   const FIG = [
     "....HHHH....", "...HHHHHH...", "...HEEEEH...", "...EfEEfE...", "...EEEEEE...", "....FEEF....",
@@ -238,37 +235,88 @@
                   k: kit[6], K: kit[7], B: "#16161c" };
     FIG.forEach((row, y) => [...row].forEach((ch, x) => { if (col[ch]) { c.fillStyle = col[ch]; c.fillRect(x * z, y * z, z, z); } }));
   }
-  function renderKits() {
-    $("#ed-kits").innerHTML = ["1", "2"].map((k) => `
-      <div class="card"><h2>Uniforme ${k}</h2>
-        <div class="kit-card">
-          <canvas data-fig="${k}" width="96" height="144"></canvas>
+  let painters = {};
+  const kitsVisible = () => $("#tab-times").classList.contains("on") && !$("#tm-edit-view").hidden && $("#sub-kits").classList.contains("on");
+  // CLUT da prévia: a do uniforme da seleção-modelo, com cabelo e pele da aparência do time.
+  function kitSkin(k, v) {
+    const pal = [...TS.cluts_base[cur.base][k][v]], look = cur.aparencias[String(v + 1)];
+    for (let i = 0; i < 6; i++) pal[1 + i] = look[i];
+    return pal;
+  }
+  // Paleta da cabeça do uniforme k (acabamento e número), com a cor do número escolhida.
+  function kitHead(k, v) {
+    const pal = [...TS.cluts_cab[cur.base][k][v]];
+    if (cur.numero?.[k]) pal[12] = cur.numero[k];
+    return pal;
+  }
+  const trimBase = () => (cur.acabamento === "nenhum" ? 0 : (KitPaint.data?.dyn?.tab[cur.base] || 0));
+  function kitChanged(k) {
+    const p = painters[k]; if (!p) return;
+    cur.uniformes[k] = p.colors();
+    cur.estampas = cur.estampas || {};
+    cur.estampas[k] = p.isPlain() ? null : p.design();
+    $(`#ed-kits [data-estampa="${k}"]`).hidden = !cur.estampas[k];
+    setDirty(); drawLookFigs();
+  }
+  async function renderKits() {
+    for (const p of Object.values(painters)) p.destroy();
+    painters = {};
+    const box = $("#ed-kits");
+    box.innerHTML = `<p class="muted">Carregando os quadros de animação…</p>`;
+    const want = cur;
+    await KitPaint.load();
+    if (cur !== want) return;   // trocou de time enquanto carregava
+    box.innerHTML = `
+      <div class="card"><h2>Acabamento da camisa</h2>
+        <p class="muted small">Detalhes que o jogo desenha por cima da gola, do peito e dos ombros de cada seleção
+          (o verde do Brasil, as faixas da Alemanha…), nos dois uniformes. Sem acabamento, a pintura abaixo aparece inteira.</p>
+        <div class="row">
+          <label class="inline"><input type="radio" name="kit-trim" value="original"${cur.acabamento !== "nenhum" ? " checked" : ""}> Original da seleção${cur.fixo ? "" : "-modelo"}</label>
+          <label class="inline"><input type="radio" name="kit-trim" value="nenhum"${cur.acabamento === "nenhum" ? " checked" : ""}> Nenhum</label>
+        </div>
+      </div>` + ["1", "2"].map((k) => `
+      <div class="card" data-kitcard="${k}"><h2>Uniforme ${k}
+          <span class="badge" data-estampa="${k}" title="Tem desenho próprio: vira textura HD ao aplicar no jogo"${cur.estampas?.[k] ? "" : " hidden"}>com estampa</span></h2>
+        <div class="kit-ed">
+          <div><div data-kp="tools"></div><div data-kp="canvases"></div></div>
           <div>
-            <div class="kit-parts">${PARTS.map(([name, idx], p) => `<span>${name}</span>
-              <span class="row"><input type="color" data-kit="${k}" data-part="${p}" value="${cur.uniformes[k][idx[idx.length - 1]]}" aria-label="${name}">
-              <span class="sw">${idx.map((i) => `<i data-sw="${k}:${i}" style="background:${cur.uniformes[k][i]}"></i>`).join("")}</span></span>`).join("")}</div>
-            <div class="row mt"><button type="button" data-kitbase="${k}" class="ghost">Cores ${cur.fixo ? "originais" : "da seleção-modelo"}</button></div>
+            <div data-kp="bar"></div><div data-kp="hero"></div>
+            <h3 class="small">Cores no jogo</h3>
+            <div data-kp="colors"></div>
+            <label class="inline">Cor do número <input type="color" data-num="${k}" value="${cur.numero?.[k] || "#ffffff"}"
+              title="Número da camisa (o jogo usa a mesma cor em alguns detalhes do acabamento)"></label>
+            <div class="row mt"><button type="button" data-kitbase="${k}" class="ghost">Cores ${cur.fixo ? "originais" : "da seleção-modelo"} (sem estampa)</button></div>
           </div>
         </div></div>`).join("");
-    drawKits();
-    $$("#ed-kits input[type=color]").forEach((i) => i.oninput = () => {
-      const [, idx, f] = PARTS[+i.dataset.part];
-      idx.forEach((slot, n) => { cur.uniformes[i.dataset.kit][slot] = shade(i.value, f[n]); });
-      setDirty(); drawKits();
+    for (const k of ["1", "2"]) {
+      const p = KitPaint.create(box.querySelector(`[data-kitcard="${k}"]`), {
+        active: kitsVisible, zoom: 12,
+        skin: (v) => kitSkin(k, v), skinTitle: "Aparência", skinLabels: ["1", "2"],
+        head: (v) => kitHead(k, v), trim: trimBase,
+        onChange: () => kitChanged(k),
+      });
+      const e = cur.estampas?.[k];
+      p.load({ colors: cur.uniformes[k], D: e ? [e.frente, e.costas] : null });
+      painters[k] = p;
+    }
+    $$('#ed-kits input[name="kit-trim"]').forEach((r) => r.onchange = () => { cur.acabamento = r.value; setDirty(); drawKits(); });
+    $$("#ed-kits [data-num]").forEach((i) => i.oninput = () => {
+      cur.numero = cur.numero || {}; cur.numero[i.dataset.num] = i.value; setDirty(); drawKits();
     });
     $$("#ed-kits [data-kitbase]").forEach((b) => b.onclick = () => {
-      const k = b.dataset.kitbase, base = TS.base_kits[cur.base];
-      cur.uniformes[k] = [...base[k]]; setDirty(); renderKits(); renderLooks();
+      const k = b.dataset.kitbase;
+      painters[k].load({ colors: [...TS.base_kits[cur.base][k]] });
+      kitChanged(k);
     });
   }
-  function drawKits() {
-    $$("#ed-kits canvas[data-fig]").forEach((cv) => drawFig(cv, cur.uniformes[cv.dataset.fig], cur.aparencias["1"], 8));
-    $$("#ed-kits [data-sw]").forEach((s) => { const [k, i] = s.dataset.sw.split(":"); s.style.background = cur.uniformes[k][+i]; });
-  }
+  function drawKits() { for (const p of Object.values(painters)) p.render(); }
 
   // ---- aparências (cabelo + 5 tons de pele)
   function lookUsers(k) {
     return cur.jogadores.filter((p) => ((parseStats(p.stats).look & 16) ? "2" : "1") === k).length;
+  }
+  function drawLookFigs() {
+    $$("#ed-looks canvas[data-lookfig]").forEach((cv) => drawFig(cv, cur.uniformes["1"], cur.aparencias[cv.dataset.lookfig], 7));
   }
   function renderLooksCount() { $$("#ed-looks [data-users]").forEach((s) => { s.textContent = lookUsers(s.dataset.users); }); }
   function renderLooks() {
@@ -285,11 +333,10 @@
         <button type="button" class="ghost" data-lookbase="${k}">Voltar ao ${cur.fixo ? "original" : "da seleção-modelo"}</button>
       </div></div>`;
     }).join("");
-    $$("#ed-looks canvas[data-lookfig]").forEach((cv) => drawFig(cv, cur.uniformes["1"], cur.aparencias[cv.dataset.lookfig], 7));
+    drawLookFigs();
     const changed = () => { setDirty(); renderLooks(); drawKits(); $$("#ed-squad .look-pick button").forEach((b) => { b.innerHTML = lookSwatch(b.dataset.look); }); };
     $$("#ed-looks [data-hair]").forEach((i) => i.oninput = () => {
-      cur.aparencias[i.dataset.hair][0] = i.value; setDirty();
-      $$("#ed-looks canvas[data-lookfig]").forEach((cv) => drawFig(cv, cur.uniformes["1"], cur.aparencias[cv.dataset.lookfig], 7));
+      cur.aparencias[i.dataset.hair][0] = i.value; setDirty(); drawLookFigs(); drawKits();
     });
     $$("#ed-looks [data-hair]").forEach((i) => i.onchange = changed);
     $$("#ed-looks [data-hairp]").forEach((b) => b.onclick = () => { cur.aparencias[b.dataset.hairp][0] = b.dataset.c; changed(); });

@@ -64,8 +64,9 @@ do mod. As duas cópias são gravadas juntas. Conferido no jogo (21/11/2026): re
 com paleta nova na partida.
 
 **Tipo de rede** (`redes.py`, cartão no topo da aba Estádios): redesenha o gol com um dos
-perfis das Copas (1930, 1934/38/54, 1950, 1958/66, 1962, 1970, 1974, 1978, 1982, 1986, 1994,
-Padrão FIFA, Vila Belmiro 2020, Batistão 2020) ou volta ao original. O gol é desenhado em 3D
+perfis das Copas (1930, 1934/38/54, 1950, 1958/66, 1962, 1970, 1974, 1978, 1982, 1986, 1990,
+1994, 2002 e 2006) ou volta ao original. Os perfis de 1990, 2002 e 2006 guardam os ids antigos
+(`fifa`, `batistao`, `vila_belmiro`) para os mods já salvos continuarem valendo. O gol é desenhado em 3D
 na projeção do jogo, cortado em peças 8×8/16×16 (as repetidas são reaproveitadas, com
 espelhamento) e gravado como página `trave` + quadros e tabela de animação no `SLES_005.11`
 do mod. Só o desenho muda; a colisão da bola é a do jogo. A paleta não é mexida: uma rede
@@ -73,7 +74,7 @@ colorida com "paleta nova" continua valendo. A profundidade dos perfis fica em 7
 figura de referência (os quadros com endereço fixo não comportam mais). Conferido no jogo
 (21/11/2026): rede de 1930 no gol de baixo, com jogadores e goleiro na frente.
 
-A interface (`web/`) tem estas abas, nesta ordem: Times (página inicial), Uniformes,
+A interface (`web/`) tem estas abas, nesta ordem: Times (página inicial),
 Estádios, Imagens, Textos, Áudio, HUD e Disco e mods (configuração do disco e da pasta do
 port, criação de mods e lista de arquivos do disco). Tema escuro por padrão, com botão para
 o claro; as fontes de pixel vêm do Google Fonts e, sem internet, caem nas do sistema.
@@ -82,8 +83,7 @@ o claro; as fontes de pixel vêm do Google Fonts e, sem internet, caem nas do si
 |---|---|---|
 | Textos | Menus, mensagens e cenários do executável | ASCII no lugar; limite = tamanho original + enchimento de alinhamento; acentos viram ASCII (a fonte não tem acentos); `_` = espaço nos cenários |
 | Áudio | Narração (`VO049.BIN`, 1.164 clipes), nomes das seleções (`COUNTRY*`, 2 variantes cada), efeitos (`WAVE*`) | SPU-ADPCM; cada clipe com duração, posição, transcrição e trechos com tempo; WAV substituto (qualquer taxa, mono/estéreo) é reamostrado, codificado e gravado no lugar, com no máximo a duração original |
-| Times | Lista das 36 seleções (com a bandeira, na ordem da tela de escolha), dos times criados (selo "criado") e dos 6 combinados (ainda não editáveis). Clicar abre o editor: elenco (nome, camisa, posição, aparência = pele e cor do cabelo, penteado, 9 habilidades), nome/letreiro/nome curto, bandeira e foto em PNG, dois uniformes e as duas aparências do time. Também cria times novos a partir de uma seleção-modelo | tudo vai para o jogo pelo mod `iss.times-novos` (`<pasta do port>\times\pack.bin`), não pelo `.psxmod`. Seleção editada = registro "fixo" `sel_<sigla>`; time criado = registro comum. Ficam em `modkit_data/novos_times/<id>/` (`team.json`, `bandeira.png`, `foto.png`) |
-| Uniformes | Molde de frente e costas no tamanho real (14×29 px por vista) para pintar; prévia nos 958 quadros de animação do jogador; parte de camisa, calção e meião de qualquer seleção; grava no slot escolhido (seleção + uniforme 1/2) | 8 cores por uniforme em `COIN/COIN_K.DAT` e `OPEN/SMAE_B.DAT`; a pintura fica em `_editor/uniformes.json` e vira texturas HD ao construir (estampa no OpenGL) |
+| Times | Lista das 36 seleções (com a bandeira, na ordem da tela de escolha), dos times criados (selo "criado") e dos 6 combinados (ainda não editáveis). Clicar abre o editor: elenco (nome, camisa, posição, aparência = pele e cor do cabelo, penteado, 9 habilidades), nome/letreiro/nome curto, bandeira e foto em PNG, dois uniformes (cada um com um editor de pintura: molde de frente e costas no tamanho real, 20×29 px por vista com as mangas abertas na horizontal, prévia do jogador girando nas 8 direções com os quadros do jogo, 8 cores e a cor do número), o acabamento da camisa (original ou nenhum) e as duas aparências do time. Também cria times novos a partir de uma seleção-modelo | tudo vai para o jogo pelo mod `iss.times-novos` (`<pasta do port>\times\pack.bin`), não pelo `.psxmod`. Seleção editada = registro "fixo" `sel_<sigla>`; time criado = registro comum. Ficam em `modkit_data/novos_times/<id>/` (`team.json`, `bandeira.png`, `foto.png`). A pintura de cada uniforme fica em `team.json` (`estampas`, só quando há desenho além das cores) e vira texturas HD no “Aplicar no jogo” |
 | Estádios | Trave e rede do gol (comum a todos os estádios) e uma linha por estádio com as 3 variantes lado a lado; nome editável. A trave e a rede também aparecem em Imagens, dentro de `STAGE/A_PLAY2.DAT` | PIC 8 bpp 256×256 em `STAGE/FLD_*.DAT`. O jogo não tem nomes de estádio em texto: o nome é um rótulo do ModKit (`config.json`, `stadium_names`) |
 | Imagens | Todas as 9.605 imagens do jogo numa página só, agrupadas pelo `.DAT` (279 arquivos), com índice lateral, filtro por arquivo ou tamanho (`24x80`) e "só as editadas". As miniaturas de cada arquivo são criadas quando ele chega perto da tela; clicar abre o painel com exportar/importar/original | PIC (X68000) dentro dos contêineres `.DAT` e TIM |
 | Disco e mods | Disco, pasta do port, criar mod, lista de mods e "Arquivos do disco" (baixar/enviar qualquer arquivo) | — |
@@ -159,7 +159,7 @@ o original soar rápido ou lento demais, ajuste a taxa do banco na aba Áudio.
     tile>>10 = página). Montador: `0x8001A540`.
   - Direção de cada quadro: tabelas de 8 ponteiros (0 = direita, 2 = de frente,
     6 = de costas).
-- **Estampa (texturas HD):** "Construir e instalar" grava, para cada uniforme pintado,
+- **Estampa (texturas HD):** "Aplicar no jogo" grava, para cada uniforme pintado,
   substituições `texpage-P4-<hash da folha>-<hash da CLUT>-64x256-0-<y>-256x<h>-P0-15.png`
   em `<port>\mods\texture-packs\SLES-00511\replacements\modkit\<pacote>\` e liga o mod
   *HD Texture Packs*. Hash = XXH3-64 (`issmodkit/xxh3.py`, conferido com os vetores do
@@ -173,6 +173,41 @@ o original soar rápido ou lento demais, ajuste a taxa do banco na aba Áudio.
   - Só no renderizador OpenGL. Se o mod for desligado no launcher, as texturas continuam
     na pasta, mas só valem quando a paleta do time bate. Uma estampa feita sobre as cores
     originais vale também sem o mod.
+  - Estampas da aba Times: vão para `replacements\modkit\times-novos\`
+    (`novos_times.install_prints`). O hash da CLUT é o da linha que o plugin `iss.times`
+    põe na VRAM (`kit_line`), então só aparecem com o time escalado e o mod Times novos
+    ligado.
+  - Sem o mod *HD Texture Packs* ligado, nenhuma estampa aparece (só as cores). O patch
+    `mods/patches/psxrecomp-hd-textures-aviso-uniformes.patch` põe esse aviso na
+    descrição do mod no launcher.
+  - O editor de pintura é `web/kitpaint.js` (usado em cada uniforme do editor de times);
+    a prévia abre em "Estampa".
+  - **Molde 20×29 (19/12/2026):** tronco 10×12 e mangas 5×4 retas na horizontal, saindo do
+    ombro. No quadro, o tronco é a faixa de colunas da camisa abaixo das axilas e o que sai
+    para os lados é manga; cada manga é girada (ombro → punho vira dentro → fora, lado de
+    fora do braço em cima). Todos os pixels do molde aparecem em algum quadro (o editor
+    risca os que não aparecerem). Pinturas no molde antigo (14×29) são convertidas na
+    leitura (`kits.upgrade_design`).
+  - **Gola e punhos** da folha comum usam os tons do calção (índices 10–12) em pedaços
+    pequenos no alto da camisa: o mapeamento os trata como camisa (alto do tronco e ponta
+    das mangas). A pintura lisa começa com eles na cor do calção, como no jogo.
+- **Peças dinâmicas do jogador** (tiles ≥ 0x6000, montador `0x8001A540`), todas tiles fixos
+  da página 0 da folha, com a paleta da cabeça (uniforme 1 = colunas 0/1, uniforme 2 = 3/4):
+  - 0x6000–0x6017: penteados especiais (`byte6 & 15` do jogador);
+  - 0x6018–0x601F: **acabamento do uniforme** (gola/peito/ombros), tile `tab[time] + (t & 7)`
+    com `tab` = `u16[42]` em `0x80117BE0` (0 = sem acabamento, como ENG, AUS, CZE e URU).
+    Índices 10/12–15 da paleta da cabeça;
+  - 0x6020–0x6025: **número da camisa** (índice 12 da paleta da cabeça): `0x338 +
+    4*(N−1) + (t & 7)` para `t & 7 < 4`, senão `0x38C + (t & 7)` (há um ajuste de ±1 em
+    `0x8001A7C8` ainda não resolvido).
+  - Na aba Times: "Acabamento da camisa" = original (o da seleção-base) ou nenhum (flag
+    `TF_NO_TRIM` no `pack.bin`; o plugin zera `tab[vaga]` enquanto o time ocupa a vaga),
+    padrão "nenhum" quando o time tem estampa. "Cor do número" grava o índice 12 das colunas
+    da cabeça do uniforme. A prévia desenha o acabamento e o número 10 com esses tiles.
+  - A antiga aba Uniformes (que gravava cores em `COIN/COIN_K.DAT`/`OPEN/SMAE_B.DAT` e a
+    pintura em `_editor/uniformes.json` de um mod) foi retirada. Mods antigos com esses
+    arquivos continuam valendo: a construção ainda gera as estampas deles em
+    `replacements\modkit\<pacote>\`.
 
 - **Seleções (21/11/2026, conferido no port):**
   - Ordem das telas: `0x8011F114` (`u16[42]`, posição na tela de escolha → seleção).

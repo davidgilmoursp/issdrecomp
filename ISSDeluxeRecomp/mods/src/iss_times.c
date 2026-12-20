@@ -18,6 +18,13 @@
  *    apontado por 0x80119D48 e a copia compacta em 0x801FBBE0) e o letreiro
  *    (tabela 0x8011EFC4, indexada pela posicao na tela de escolha), que e um
  *    quadro de sprite montado com a fonte 8x16 do proprio jogo;
+ *  - acabamento do uniforme: a tabela u16[42] em 0x80117BE0 escolhe, por time,
+ *    os 8 tiles fixos (pagina 0 da folha dos jogadores) que o montador de quadros
+ *    (0x8001A540, pecas 0x6018-0x601F) desenha por cima da gola, do peito e dos
+ *    ombros, com os indices 10/12-15 da paleta da cabeca; 0 = sem acabamento (o
+ *    jogo pula a peca, como ja faz com ENG, AUS, CZE e URU). A vaga recebe o
+ *    acabamento da selecao-base do time, ou 0 com TF_NO_TRIM (o uniforme pintado
+ *    no ModKit aparece inteiro);
  *  - imagens: bandeira (6x80 palavras, 4 bpp), paleta da bandeira, nome pequeno
  *    do placar (32x8 no atlas de nomes), foto (24 faixas de 96x3) e a linha de
  *    512 bytes com as cores do uniforme. Todas passam por LoadImage
@@ -71,6 +78,7 @@
 #define STAT_PTRS      0x80119D48u   /* u32[42] -> 20 x 7 bytes */
 #define STATS_RAM      0x801FBBE0u   /* 42 x 90 bytes (copia compacta) */
 #define BANNER_TABLE   0x8011EFC4u   /* u32[42] por posicao na tela */
+#define TRIM_TABLE     0x80117BE0u   /* u16[42]: tile-base do acabamento do uniforme de cada time (0 = nenhum) */
 #define INIT_FLAG      0x8017D304u   /* byte: tabelas da RAM ja copiadas (gp+36) */
 #define PHOTO_COUNTER  0x8017D48Cu   /* u16: faixa da foto em decodificacao (gp+428) */
 #define PAD_HELD       0x801FEDD8u   /* u16 por jogador, a cada 8 bytes */
@@ -113,6 +121,7 @@ typedef struct Team {
 
 #define TF_FIXED        1u   /* edicao de selecao: presa a vaga `slot` */
 #define TF_KEEP_BANNER  2u   /* usa o letreiro original da vaga */
+#define TF_NO_TRIM      4u   /* sem o acabamento do uniforme (gola/peito) da selecao */
 
 /* Linha de cores de uma selecao trocada por outro mod (uniformes do ModKit). */
 #define MAX_ALT_KITS 144
@@ -132,6 +141,8 @@ static int   s_unlock_set;         /* o mod ligou o bit dos combinados */
 static uint8_t s_unlock_orig;      /* valor original do bit */
 static uint8_t s_order[42], s_disp[42];
 static int   s_tables_ok;
+static uint16_t s_trim_orig[SLOTS];  /* tabela de acabamentos como o jogo a carregou */
+static int   s_trim_ok;
 static int   s_adopt;              /* savestate carregado: a escalacao vem da RAM */
 static uint32_t s_banner_mem;      /* memoria do mod: um quadro de letreiro por time */
 #define BANNER_DEF_BYTES 80
@@ -317,10 +328,23 @@ static void write_banner_def(int team) {
     wr_bytes(s_banner_mem + (uint32_t)team * BANNER_DEF_BYTES, def, (unsigned)o);
 }
 
+/* Acabamento do uniforme da vaga: o da selecao-base do time (ou nenhum com
+ * TF_NO_TRIM); sem time novo, o original da vaga. */
+static void write_trim(int slot, int t) {
+    if (!s_trim_ok) return;
+    uint16_t v = s_trim_orig[slot];
+    if (t >= 0) {
+        const int base = s_team[t].base;
+        v = (s_team[t].flags & TF_NO_TRIM) ? 0 : (base >= 0 && base < SLOTS ? s_trim_orig[base] : v);
+    }
+    if (psx_mod_read_half(TRIM_TABLE + 2u * slot) != v) psx_mod_write_half(TRIM_TABLE + 2u * slot, v);
+}
+
 /* Escreve na RAM os dados de quem ocupa a vaga (time novo ou a selecao). */
 static void apply_slot(int slot) {
     const int t = s_occ[slot];
     const uint32_t names = NAMES_RAM + 180u * slot;
+    write_trim(slot, t);
     if (t >= 0) {
         for (int i = 0; i < PLAYERS; i++) wr_bytes(names + 9u * i, s_team[t].names[i], 9);
         write_stats(slot, &s_team[t].stats[0][0]);
@@ -715,6 +739,10 @@ static void times_vblank(void) {
         /* Espera o jogo copiar as tabelas para a RAM (uma vez, no inicio). */
         if (psx_mod_read_byte(INIT_FLAG) != 1 || !tables_read()) return;
         s_tables_ok = 1;
+        if (!s_trim_ok) {              /* uma vez por ativacao, antes de qualquer troca */
+            for (int i = 0; i < SLOTS; i++) s_trim_orig[i] = psx_mod_read_half(TRIM_TABLE + 2u * i);
+            s_trim_ok = 1;
+        }
         if (s_adopt) { s_adopt = 0; adopt_from_ram(); }
         apply_all();
     }
@@ -731,6 +759,7 @@ static void times_activate(void) {
     s_pad_prev = 0xFFFF;
     s_adopt = 0;
     s_unlock_set = 0;
+    s_trim_ok = 0;
     memset(s_refresh, 0, sizeof s_refresh);
     memset(&s_n, 0, sizeof s_n);
     if (!exe_dir(s_dir, sizeof s_dir) || !pack_load()) return;

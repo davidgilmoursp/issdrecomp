@@ -332,19 +332,9 @@ class Api:
     def teams_save(self, q, body):
         return teams.save_names(self.ws, q["mod"], body["names"])
 
-    # ---- uniformes -------------------------------------------------------
-    def kits_get(self, q, body):
-        return {"teams": kits.kits(self.ws, q.get("mod")), "designs": kits.designs(self.ws, q.get("mod"))}
-
+    # ---- uniformes (quadros e molde para o editor de pintura da aba Times) ----
     def kits_sprites(self, q, body):
         return kits.sprite_data(self.ws)
-
-    def kits_save(self, q, body):
-        return kits.save_kit(self.ws, q["mod"], int(body["team"]), int(body["tipo"]), body["colors"],
-                             body.get("design"))
-
-    def kits_revert(self, q, body):
-        return kits.revert_kit(self.ws, q["mod"], int(body["team"]), int(body["tipo"]))
 
     # ---- HUD personalizado ----------------------------------------------
     def hud_get(self, q, body):
@@ -381,6 +371,17 @@ class Api:
     def novos_build(self, q, body):
         r = novos_times.build_pack(self.ws)
         self._enable_times()
+        r["estampas"] = self._times_prints()
+        return r
+
+    def _times_prints(self):
+        """Estampas desenhadas na aba Times -> texturas HD (liga o mod HD Texture Packs)."""
+        gd = (self.ws.config.get("game_dir") or "").strip()
+        if not gd or not os.path.isdir(os.path.join(gd, "mods")):
+            return None
+        r = novos_times.install_prints(self.ws)
+        if r["files"]:
+            builder.set_feature(gd, "psx.enhancement.hd-textures", "hd-textures", True)
         return r
 
     # ---- aba Times (seleções editadas + times criados) ---------------------
@@ -426,6 +427,7 @@ class Api:
         if novos_times.list_teams(self.ws):
             out["times"] = novos_times.build_pack(self.ws)
             self._enable_times()
+        out["times_estampas"] = self._times_prints()
         mod = q.get("mod")
         if mod:
             from .workspace import iter_mod_files
@@ -470,10 +472,7 @@ ROUTES = {
     ("POST", "/api/aplicar"): "apply_all",
     ("GET", "/api/teams"): "teams_get",
     ("POST", "/api/teams"): "teams_save",
-    ("GET", "/api/kits"): "kits_get",
     ("GET", "/api/kits/sprites"): "kits_sprites",
-    ("POST", "/api/kits"): "kits_save",
-    ("POST", "/api/kits/revert"): "kits_revert",
     ("GET", "/api/hud"): "hud_get",
     ("POST", "/api/hud"): "hud_save",
     ("POST", "/api/hud/delete"): "hud_delete",

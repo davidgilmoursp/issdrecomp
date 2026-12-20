@@ -18,7 +18,6 @@
   </a>
   <nav id="tabs" aria-label="Seções">
     <button data-tab="times" class="on">Times</button>
-    <button data-tab="uniformes">Uniformes</button>
     <button data-tab="estadios">Estádios</button>
     <button data-tab="imagens">Imagens</button>
     <button data-tab="textos">Textos</button>
@@ -27,7 +26,7 @@
     <button data-tab="config" class="tab-cfg">Disco e mods</button>
   </nav>
   <div class="top-acts">
-    <label class="modpick" title="Mod onde ficam as mudanças de imagens, textos, áudio e uniformes pintados">
+    <label class="modpick" title="Mod onde ficam as mudanças de imagens, textos e áudio">
       <span>Mod</span><select id="mod"></select></label>
     <button id="theme" class="icon-btn" title="Tema claro/escuro" aria-label="Alternar tema">◐</button>
     <button id="apply" class="primary" title="Envia os times para o port e constrói o mod atual">▶ Aplicar no jogo</button>
@@ -146,110 +145,23 @@
       </div>
 
       <div class="sub" id="sub-kits">
-        <div class="grid2" id="ed-kits"></div>
+        <div id="ed-kits"></div>
         <div class="card">
           <h2>Aparências <span class="muted small">pele e cor do cabelo</span></h2>
           <p class="muted small">Cada time tem duas aparências e cada jogador usa uma delas (coluna “Aparência” do elenco).
             O jogo guarda a pele em 5 tons; escolha um dos tons que existem no jogo.</p>
           <div id="ed-looks" class="looks"></div>
         </div>
-        <p class="muted small">As cores valem para todos os renderizadores. Para desenhar uma estampa (listras, faixas) use a
-          aba <a href="#uniformes">Uniformes</a>, que grava no mod atual. Se a mesma seleção for mudada nos dois lugares,
-          vale o que foi feito aqui. O uniforme de goleiro não muda.</p>
+        <p class="muted small">Desenhe no molde (frente e costas, no tamanho real do jogo): listras, faixas, números.
+          As 8 cores do jogo saem da cor mais usada em cada peça e valem para todos os renderizadores. O desenho vira
+          <b>estampa</b>: texturas HD geradas em “Aplicar no jogo”, que aparecem no renderizador OpenGL com o mod
+          <i>HD Texture Packs</i> ligado (o ModKit liga). <b>Sem esse mod ligado, as camisas desenhadas não aparecem</b>,
+          só as cores. O uniforme de goleiro não muda.</p>
       </div>
     </div>
   </section>
 
   <!-- UNIFORMES -->
-  <section id="tab-uniformes" class="tab">
-    <div class="kit-wrap">
-      <div class="kit-left">
-        <div class="card">
-          <h2>1. Começar de um uniforme</h2>
-          <div class="kit-src">
-            <label>Camisa <select id="kt-src-camisa"></select></label>
-            <label>Calção <select id="kt-src-calcao"></select></label>
-            <label>Meião <select id="kt-src-meiao"></select></label>
-          </div>
-          <div class="row">
-            <button id="kt-load" class="primary">Carregar</button>
-            <span class="muted small">ou</span>
-            <select id="kt-saved"></select>
-            <button id="kt-open">Abrir salvo</button>
-          </div>
-        </div>
-        <div class="card">
-          <h2>2. Pintar <span class="muted small">frente e costas no tamanho real do jogo</span></h2>
-          <div class="row kit-tools">
-            <span class="seg" id="kt-tools">
-              <button data-tool="lapis" class="on" title="Lápis (L)">Lápis</button>
-              <button data-tool="balde" title="Balde: pinta a área da mesma cor (B). Shift: a peça inteira">Balde</button>
-              <button data-tool="pipeta" title="Conta-gotas (I)">Conta-gotas</button>
-            </span>
-            <input type="color" id="kt-color" value="#d02020" title="Cor do pincel">
-            <span id="kt-recent" class="kit-recent"></span>
-          </div>
-          <div class="row kit-tools">
-            <label class="inline"><input type="checkbox" id="kt-mirror" checked> Espelhar</label>
-            <button id="kt-undo" title="Ctrl+Z">Desfazer</button>
-            <button id="kt-redo" title="Ctrl+Y">Refazer</button>
-            <button id="kt-copy" title="Copia a frente para as costas">Frente → costas</button>
-            <label class="inline">Zoom <select id="kt-tzoom"><option>12</option><option selected>16</option><option>20</option></select></label>
-          </div>
-          <div class="kit-canvases">
-            <figure><canvas id="kt-tpl-0"></canvas><figcaption>Frente</figcaption></figure>
-            <figure><canvas id="kt-tpl-1"></canvas><figcaption>Costas</figcaption></figure>
-          </div>
-          <p class="muted small" id="kt-tpl-info"></p>
-        </div>
-        <div class="card">
-          <h2>3. Cores no jogo</h2>
-          <p class="muted small">O jogo guarda 8 cores por uniforme: 3 tons de camisa, 3 de calção e 2 de meião (a faixa
-            do meião usa os tons da camisa). Elas saem da cor mais usada em cada peça da pintura, e você pode ajustar cada tom.</p>
-          <div id="kt-colors" class="kit-colors"></div>
-          <label class="inline"><input type="checkbox" id="kt-auto" checked> Atualizar a partir da pintura</label>
-        </div>
-        <div class="card">
-          <h2>4. Salvar no jogo</h2>
-          <div class="row">
-            <label class="inline">Seleção <select id="kt-slot-team"></select></label>
-            <select id="kt-slot-tipo"><option value="1">Uniforme 1</option><option value="2">Uniforme 2</option></select>
-          </div>
-          <div class="row kit-save-row">
-            <button id="kt-save" class="primary">Salvar no mod</button>
-            <button id="kt-revert">Restaurar o original deste slot</button>
-          </div>
-          <p class="muted small">Grava as 8 cores em <code>COIN/COIN_K.DAT</code> e <code>OPEN/SMAE_B.DAT</code> do mod atual
-            (sem mod, cria o mod “Uniformes”) e guarda a pintura. <b>Aplicar no jogo</b> leva as cores ao jogo e gera a
-            estampa como texturas HD na pasta do port, ligando o mod <i>HD Texture Packs</i>. A estampa aparece no
-            renderizador OpenGL; nos outros ficam só as cores.</p>
-        </div>
-      </div>
-      <div class="kit-right">
-        <div class="card">
-          <h2>Prévia no jogo</h2>
-          <div class="row kit-tools">
-            <span class="seg" id="kt-mode">
-              <button data-mode="jogo" class="on" title="Só as 8 cores: é o que aparece nos renderizadores sem texturas HD">Cores do jogo</button>
-              <button data-mode="estampa" title="A pintura completa: é o que aparece no OpenGL com as texturas HD">Estampa</button>
-            </span>
-            <label class="inline">Pele <select id="kt-skin"><option value="0">clara</option><option value="1">escura</option></select></label>
-            <label class="inline">Vista <select id="kt-view">
-              <option value="">todas</option><option value="frente">de frente</option><option value="tres_frente">3/4 de frente</option>
-              <option value="lado">de lado</option><option value="tres_costas">3/4 de costas</option><option value="costas">de costas</option></select></label>
-            <label class="inline">Zoom <select id="kt-gzoom"><option>1</option><option selected>2</option><option>3</option></select></label>
-          </div>
-          <div class="kit-hero">
-            <figure><canvas id="kt-hero-0" width="60" height="68"></canvas><figcaption>De frente</figcaption></figure>
-            <figure><canvas id="kt-hero-1" width="60" height="68"></canvas><figcaption>De costas</figcaption></figure>
-            <p class="muted small" id="kt-info"></p>
-          </div>
-          <div class="kit-grid-wrap"><canvas id="kt-grid"></canvas></div>
-        </div>
-      </div>
-    </div>
-  </section>
-
   <!-- ESTÁDIOS -->
   <section id="tab-estadios" class="tab">
     <div class="hero">
@@ -440,8 +352,8 @@
         <label>Descrição <input id="new-desc"></label>
         <button id="new-mod" class="primary">Criar mod</button>
         <p class="muted small">Um mod é uma pasta com arquivos no <b>mesmo formato e caminho</b> do CD. Todo arquivo da pasta
-          com o mesmo nome de um original <b>substitui</b> esse original no jogo. As abas Uniformes, Estádios, Imagens,
-          Textos e Áudio gravam no mod escolhido no topo. Os times ficam à parte, no pacote do mod <b>Times novos</b>.</p>
+          com o mesmo nome de um original <b>substitui</b> esse original no jogo. As abas Estádios, Imagens,
+          Textos e Áudio gravam no mod escolhido no topo. Os times (com os uniformes) ficam à parte, no pacote do mod <b>Times novos</b>.</p>
       </div>
     </div>
     <div class="card">
@@ -477,8 +389,8 @@
 <div id="toast" role="status"></div>
 <input type="file" id="picker" hidden>
 <script src="app.js"></script>
+<script src="kitpaint.js"></script>
 <script src="times.js"></script>
 <script src="hud.js"></script>
-<script src="kits.js"></script>
 </body>
 </html>

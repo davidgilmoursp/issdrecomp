@@ -745,3 +745,39 @@ demonstração, 240 s); só vale comparar dentro da mesma rodada.
 - **Fora daqui:** quando a criação do contexto já falha, o launcher é pulado
   (`RECOMP_LAUNCHER_RESULT_UNAVAILABLE`) e o runtime segue sem GL (não fecha); isso é do
   framework.
+
+## Uniformes desenhados na aba Times; aba Uniformes retirada (19/12/2026)
+
+- **Decisão:** o desenho do uniforme (molde 14×29 por vista, prévia animada, 8 cores) passou
+  para cada uniforme do editor de times (`web/kitpaint.js`, componente). A aba Uniformes,
+  que gravava cores e pintura num mod do disco, ficou redundante e saiu (`web/kits.js` e as
+  rotas `/api/kits` GET/POST e `/api/kits/revert`). Mods antigos com uniformes pintados
+  continuam valendo: a construção ainda gera as estampas deles.
+- **Estampa dos times:** `team.json` guarda `estampas` (só com desenho além das cores). No
+  "Aplicar no jogo", `novos_times.install_prints` gera as texturas HD em
+  `replacements/modkit/times-novos/` com o hash da CLUT da `kit_line` (a linha que o plugin
+  `iss.times` põe na VRAM) e liga o mod HD Texture Packs. Testado no ModKit (navegador e
+  servidor); **não validado no jogo**.
+- **Aviso:** `mods/patches/psxrecomp-hd-textures-aviso-uniformes.patch` põe na descrição do
+  mod HD Texture Packs que, sem ele ligado, as camisas desenhadas não aparecem.
+- **Redes renomeadas** (só o nome; ids mantidos para os mods salvos): Padrão FIFA → Copa de
+  1990, Batistão 2020 → Copa de 2002, Vila Belmiro 2020 → Copa de 2006, "Copa de 1970
+  (Guadalajara)" → Copa de 1970. A lista segue a ordem cronológica.
+
+## Molde de braços abertos, acabamento do uniforme e prévia girando (19/12/2026)
+
+- **Problema:** com cores e estampa novas, sobravam detalhes da seleção original (verde do
+  Brasil; preto/vermelho/amarelo da Alemanha) e as mangas caídas do molde 14×29 recebiam
+  pixels da beira do tronco; gola e punhos (índices 10–12) recebiam a pintura do calção.
+- **Causa dos detalhes:** acabamento do uniforme = 8 tiles fixos por time na página 0 da
+  folha, escolhidos pela tabela `u16[42]` em `0x80117BE0` (montador `0x8001A540`, peças
+  0x6018–0x601F), com a paleta da cabeça. O número da camisa (0x6020–0x6025) usa o índice 12
+  dessa paleta (verde no Brasil).
+- **Decisão:** o plugin `iss.times` grava em `tab[vaga]` o acabamento da seleção-base do
+  ocupante, ou 0 com `TF_NO_TRIM` (sem mudar o formato do `pack.bin`); vale em qualquer
+  renderizador. O ModKit oferece acabamento original/nenhum e a cor do número. Molde novo
+  20×29 com mangas horizontais; pinturas antigas convertidas na leitura.
+- **Prévia:** o jogador gira nas 8 direções com a corrida do jogo (as direções 3–5 são as
+  1, 0 e 7 espelhadas), com acabamento e número desenhados pelos tiles originais.
+- **Não validado no jogo:** zerar `tab[vaga]` remover o acabamento na partida; uniforme 2
+  nas colunas 3/4 da cabeça; texturas HD com o mapeamento novo das mangas.

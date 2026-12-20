@@ -44,7 +44,7 @@ def _poly(*segs):
 PROFILES = {
     "original": {"nome": "Original do ISS", "ano": "",
                  "segs": _poly(("L", 9.25, 16), ("L", 15, 0))},
-    "fifa": {"nome": "Padrão FIFA", "ano": "Copas de 70, 90 e 98-18",
+    "fifa": {"nome": "Copa de 1990", "ano": "1990",
              "segs": _poly(("L", 9.7, 16), ("L", 9.7, 6), ("C", (9.7, 2.2), (10.2, 0.3), (11.1, 0)))},
     "1930": {"nome": "Copa de 1930", "ano": "1930",
              "segs": _poly(("L", 3.0, 16), ("L", 19, 0))},
@@ -57,7 +57,7 @@ PROFILES = {
     "1962": {"nome": "Copa de 1962", "ano": "1962",
              "segs": _poly(("L", 5.5, 16), ("C", (8.6, 16), (10.0, 13.0), (10.0, 9.5)), ("L", 10.0, 3.0),
                            ("C", (10.0, 1.0), (10.8, 0.2), (12.0, 0)))},
-    "1970": {"nome": "Copa de 1970 (Guadalajara)", "ano": "1970",
+    "1970": {"nome": "Copa de 1970", "ano": "1970",
              "segs": [("L", 0.0, 16.0), ("L", 10.0, 0)]},
     "1974": {"nome": "Copa de 1974", "ano": "1974",
              "segs": _poly(("L", 10.0, 16), ("L", 10.0, 0))},
@@ -69,14 +69,16 @@ PROFILES = {
              "segs": _poly(("L", 16.0, 16), ("L", 16.0, 0))},
     "1994": {"nome": "Copa de 1994", "ano": "1994",
              "segs": _poly(("L", 16.0, 16), ("L", 16.0, 5.0), ("C", (16.0, 1.8), (16.8, 0.3), (18.0, 0)))},
-    "vila_belmiro": {"nome": "Vila Belmiro 2020", "ano": "2020",
+    "vila_belmiro": {"nome": "Copa de 2006", "ano": "2006",
                      "segs": _poly(("L", 13.4, 16), ("C", (9.6, 12.5), (8.2, 4.0), (9.8, 0)))},
-    "batistao": {"nome": "Batistão 2020", "ano": "2020",
+    "batistao": {"nome": "Copa de 2002", "ano": "2002",
                  "segs": [("L", 0.0, 16.0), ("C", (6.0, 13.0), (12.0, 13.2), (17.9, 16.4)), ("L", 17.9, 5.0),
                           ("C", (17.9, 1.8), (18.7, 0.3), (20.0, 0))]},
 }
-ORDER = ["original", "fifa", "1930", "1934", "1950", "1958", "1962", "1970", "1974", "1978", "1982",
-         "1986", "1994", "vila_belmiro", "batistao"]
+# Os ids "fifa", "batistao" e "vila_belmiro" são os nomes antigos desses perfis; ficam
+# assim para os mods já salvos continuarem achando a rede escolhida.
+ORDER = ["original", "1930", "1934", "1950", "1958", "1962", "1970", "1974", "1978", "1982",
+         "1986", "fifa", "1994", "batistao", "vila_belmiro"]
 
 GOAL_H = 64          # px na tela
 PX_PER_CELL = GOAL_H / H_CELLS

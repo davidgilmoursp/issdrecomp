@@ -195,6 +195,10 @@ $("#apply").onclick = () => guard(async () => {
     const parts = [];
     if (r.times) parts.push(`<p class="ok">✔ Times enviados: ${r.times.editadas} seleção(ões) editada(s) e ${r.times.novos} time(s) criado(s).
       O mod <b>Times novos</b> foi ligado.</p><p class="muted small mono">${esc(r.times.path)}</p>`);
+    const te = r.times_estampas;
+    if (te && te.files) parts.push(`<p class="ok">✔ Estampas dos times: ${te.files} textura(s) HD (${esc(te.slots.join(", "))}).
+      O mod <b>HD Texture Packs</b> foi ligado; sem ele, as camisas desenhadas não aparecem (só as cores). Só no renderizador OpenGL.</p>` +
+      te.warnings.map((w) => `<p class="warn">${esc(w)}</p>`).join(""));
     if (r.mod) {
       const m = r.mod;
       parts.push(m.errors.length

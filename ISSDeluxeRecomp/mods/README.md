@@ -322,6 +322,7 @@ com o elenco do time criado.
 | Nome pequeno 32×8 | metade direita do atlas de nomes, VRAM (672,0) | idem |
 | Foto 96×72 | 24 faixas de 96×3, uma por quadro, em (896,80) | idem |
 | Cores do uniforme | linha de 512 bytes (`OPEN/SMAE_B.DAT`, `COIN/COIN_K.DAT`) | idem |
+| Acabamento do uniforme (gola/peito/ombros) | tabela `u16[42]` em `0x80117BE0`: tile-base dos 8 tiles fixos do time na página 0 da folha (0 = nenhum) | escreve o da seleção-base do ocupante, ou 0 com a flag `TF_NO_TRIM` (4); a vaga volta ao original quando o time sai. Não validado no jogo |
 
 **Imagens.** Todas passam por `LoadImage` (`0x800F956C`). O override só observa
 (recusa sempre, e a função original faz o envio no tempo normal): olha o

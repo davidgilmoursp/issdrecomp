@@ -48,7 +48,13 @@ NATIONAL = 36
 PLAYERS = 20
 PACK_MAGIC = b"ISSTIME5"
 SLOTS = 42                       # 36 seleções + 6 combinados (página de times criados)
-TF_FIXED, TF_KEEP_BANNER = 1, 2
+TF_FIXED, TF_KEEP_BANNER, TF_NO_TRIM = 1, 2, 4
+# Acabamento do uniforme (gola/peito/ombros): tabela u16[42] com o tile-base dos 8
+# tiles fixos de cada time na página 0 da folha dos jogadores (0 = sem acabamento).
+# Usa os índices 10/12-15 da paleta da cabeça; o 12 também é a cor do número da camisa.
+TRIM_TABLE = 0x80117BE0
+HEAD_COLS = {"1": (0, 1), "2": (3, 4)}   # colunas da cabeça de cada uniforme (pele 1/2)
+NUMBER_IDX = 12
 MAX_ALT_KITS = 144
 STAT_TABLE = 0x80119D48          # 42 ponteiros -> 20 x 7 bytes
 BANNER_TABLE = 0x8011EFC4        # 42 ponteiros -> quadro do letreiro
@@ -300,6 +306,7 @@ def _default_team(ws: Workspace, tid: str, name: str, base: int) -> dict:
                        "stats": o.stats[base][i * 7:i * 7 + 7].hex()} for i in range(PLAYERS)],
         "uniformes": {"1": base_kits[1], "2": base_kits[2]},
         "aparencias": _looks(o.kits[base]),
+        "acabamento": "original", "numero": number_colors(o.kits[base]),
     }
 
 
@@ -417,8 +424,36 @@ def _validate(ws: Workspace, t: dict) -> dict:
         if len(cols) != 6 or not all(re.fullmatch(r"#[0-9a-fA-F]{6}", c or "") for c in cols):
             raise ValueError("cada aparência tem 6 cores (cabelo + 5 tons de pele)")
         looks[k] = [c.lower() for c in cols]
+    # Estampa (pintura do molde, aba Times): vira texturas HD ao aplicar no jogo.
+    prints = {}
+    for tipo, d in (t.get("estampas") or {}).items():
+        if tipo not in ("1", "2") or not d:
+            continue
+        frente, costas = kits.upgrade_design(d.get("frente")), kits.upgrade_design(d.get("costas"))
+        if not (kits.valid_design(frente) and kits.valid_design(costas)):
+            raise ValueError(f"estampa do uniforme {tipo} inválida")
+        prints[tipo] = {"frente": [[c.lower() if c else None for c in r] for r in frente],
+                        "costas": [[c.lower() if c else None for c in r] for r in costas]}
+    # Acabamento: "original" (o da seleção-base) ou "nenhum" (a pintura aparece inteira).
+    # Sem escolha salva: "nenhum" quando há estampa.
+    trim = t.get("acabamento") or ("nenhum" if prints else "original")
+    if trim not in ("original", "nenhum"):
+        raise ValueError("acabamento deve ser original ou nenhum")
+    nums = {}
+    for tipo in ("1", "2"):
+        c = (t.get("numero") or {}).get(tipo) or number_colors(o.kits[base])[tipo]
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", c):
+            raise ValueError("cor do número no formato #rrggbb")
+        nums[tipo] = c.lower()
     return {"id": t["id"], "nome": name, "letreiro": banner, "rotulo": label, "base": base,
-            "vaga": vaga, "fixo": fixed, "jogadores": players, "uniformes": unis, "aparencias": looks}
+            "vaga": vaga, "fixo": fixed, "jogadores": players, "uniformes": unis, "aparencias": looks,
+            "estampas": prints, "acabamento": trim, "numero": nums}
+
+
+def number_colors(line: bytes) -> dict:
+    """Cor do número da camisa de cada uniforme (índice 12 da paleta da cabeça)."""
+    return {k: kits.rgb15_to_hex(struct.unpack_from("<H", line, cols[0] * 32 + NUMBER_IDX * 2)[0])
+            for k, cols in HEAD_COLS.items()}
 
 
 def create_team(ws: Workspace, name: str, base: int) -> dict:
@@ -569,6 +604,10 @@ def kit_line(o: Originals, t: dict) -> bytes:
         for col in kits.KIT_COLS[int(tipo)]:
             for k, i in enumerate(kits.KIT_IDX):
                 struct.pack_into("<H", line, col * 32 + i * 2, words[k])
+    for tipo, c in (t.get("numero") or {}).items():
+        if c and c.lower() != number_colors(o.kits[t["base"]])[tipo]:
+            for col in HEAD_COLS[tipo]:
+                struct.pack_into("<H", line, col * 32 + NUMBER_IDX * 2, kits.hex_to_rgb15(c))
     # Aparências: só reescreve a que mudou (as colunas de goleiro/2º uniforme de
     # algumas seleções têm tons próprios, que ficam como estão).
     base_looks = _looks(o.kits[t["base"]])
@@ -752,7 +791,7 @@ def build_pack(ws: Workspace) -> dict:
         out += o.flags[t]
     for t in range(NATIONAL):
         out += b"".join(o.photos[t])
-    # Uniformes trocados por mods do ModKit (aba Uniformes): a linha de cores que
+    # Uniformes trocados por mods do ModKit (a antiga aba Uniformes): a linha de cores que
     # sai do disco deixa de ser a original, então o plugin também as reconhece.
     alt = alt_kits(ws, o)
     out += struct.pack("<I", len(alt))
@@ -763,7 +802,8 @@ def build_pack(ws: Workspace) -> dict:
     tl.sort(key=lambda t: (not t["fixo"], t["nome"].lower()))
     for t in tl:
         vaga = t["vaga"] if t["fixo"] else -1
-        flags = (TF_FIXED if t["fixo"] else 0) | (TF_KEEP_BANNER if t["fixo"] and not t["letreiro"] else 0)
+        flags = (TF_FIXED if t["fixo"] else 0) | (TF_KEEP_BANNER if t["fixo"] and not t["letreiro"] else 0) \
+            | (TF_NO_TRIM if t["acabamento"] == "nenhum" else 0)
         flag, clut = flag_data(ws, t)
         rec = bytearray()
         rec += t["id"].encode("ascii").ljust(24, b"\0")
@@ -794,6 +834,28 @@ def build_pack(ws: Workspace) -> dict:
             "nomes": [t["nome"] for t in tl]}
 
 
+PRINTS_PACKAGE = "times-novos"
+
+
+def install_prints(ws: Workspace) -> dict:
+    """Estampas dos times (aba Times) no pacote de texturas HD do port. O hash da CLUT é
+    o da linha de cores que o plugin iss.times põe na VRAM (kit_line), então a estampa
+    só aparece com o time escalado e o mod Times novos ligado."""
+    gd = (ws.config.get("game_dir") or "").strip()
+    if not gd or not os.path.isdir(gd):
+        raise FileNotFoundError("Configure a pasta do executável do port (aba Início)")
+    o = originals(ws)
+    jobs = []
+    for t in (_validate(ws, x) for x in list_teams(ws)):
+        line = kit_line(o, t)
+        for tipo, d in t["estampas"].items():
+            cluts = [list(struct.unpack_from("<16H", line, col * 32)) for col in kits.KIT_COLS[int(tipo)]]
+            jobs.append((f"{t['nome']} — uniforme {tipo}",
+                         lambda c=cluts, u=t["uniformes"][tipo], d=d:
+                         kits.hd_images_clut(ws, c, u, [d["frente"], d["costas"]])))
+    return kits.write_prints(ws, gd, PRINTS_PACKAGE, jobs)
+
+
 def times_state(ws: Workspace) -> dict:
     """Tudo o que a aba Times precisa para a lista de equipes."""
     base = state(ws)
@@ -815,6 +877,12 @@ def times_state(ws: Workspace) -> dict:
         combinados=[{"index": i, "code": c, "name": n} for i, (c, n) in enumerate(teams.TEAMS) if i >= NATIONAL],
         presets=skin_presets(o),
         aparencias_base=[_looks(k) for k in o.kits],
+        # CLUT inteira das duas variações de pele de cada uniforme (prévia do desenho)
+        # paleta da cabeça de cada uniforme (acabamento e número na prévia)
+        cluts_cab=[{tipo: [[kits.rgb15_to_hex(c) if c else None for c in struct.unpack_from("<16H", k, col * 32)]
+                           for col in cols] for tipo, cols in HEAD_COLS.items()} for k in o.kits],
+        cluts_base=[{str(tipo): [[kits.rgb15_to_hex(c) if c else None for c in struct.unpack_from("<16H", k, col * 32)]
+                            for col in cols] for tipo, cols in kits.KIT_COLS.items()} for k in o.kits],
     )
     return base
 
