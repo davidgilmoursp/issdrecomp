@@ -110,6 +110,28 @@ por time e aparência, não por jogador. O editor oferece os 19 tons de pele que
 existem no jogo. Conferido na partida (21/11/2026): cabelo trocado aparece nos
 jogadores da aparência 1.
 
+**3ª aparência (28/12/2026).** Não existe no jogo original. O editor marca o jogador com
+o bit `0x20` e, se alguém no time a usa, grava as cores dela nas colunas 2/10 (uniforme 1) e
+5/13 (uniforme 2), que são enchimento na linha do time. Quem aponta o jogador para essas
+colunas é o plugin `iss.times`: precisa do mod **Times novos** ligado e do jogo compilado
+com ele; sem isso, o jogador aparece com a 1ª. Goleiros ficam só com a 1ª e a 2ª. Cada
+aparência a mais soma 68 texturas por uniforme desenhado.
+
+**Aparência própria (28/12/2026).** O botão `+` da coluna Aparência dá ao jogador (goleiros
+inclusos) pele e cabelo só dele, sem limite por time. No `team.json` é o campo `aparencia` do
+jogador (cabelo + 5 tons de pele); no port vai em `times/jogadores.bin`. O 7º byte guarda a
+aparência do time que vale se o mod **Times novos** estiver desligado. O goleiro usa 4 dos 5
+tons. Cada jogador soma 68 texturas por uniforme desenhado (18 jogadores: 14 MB e 6 s para
+gerar). Vale também para o cobrador na disputa de pênaltis.
+Dois jogadores do time com a mesma camisa usam a aparência do primeiro.
+
+**Pênaltis e cara ou coroa (29/12/2026).** O cobrador da disputa é outro desenho, maior e sempre de
+costas (`PK/PK_S.DAT`, 34 quadros), com uma paleta por peça. `cobrador.py` leva a pintura das costas
+para ele: 6 texturas por uniforme desenhado. O plugin `iss.times` refaz as paletas com as cores do
+time; as tabelas de mistura dos dois lados têm de ser iguais, porque a textura é achada pela paleta.
+No cara ou coroa o jogo cobre as linhas 240-255 da página 5 da folha, então as estampas dessa página
+saem também numa área que para na linha 239.
+
 A aba **HUD** não gera pacote: o mod `iss.hud-personalizada` já vem com o port e lê
 `hud\layout.json` da pasta do executável, recarregando com o jogo aberto. Ligue o mod na
 tela de Mods do launcher. Formato do layout em `ISSDeluxeRecomp/mods/README.md`.
@@ -159,13 +181,16 @@ o original soar rápido ou lento demais, ajuste a taxa do banco na aba Áudio.
     tile>>10 = página). Montador: `0x8001A540`.
   - Direção de cada quadro: tabelas de 8 ponteiros (0 = direita, 2 = de frente,
     6 = de costas).
+  - 37 quadros não têm ponteiro (o jogo calcula o endereço): são o último de cada direção,
+    logo depois dos outros. `kits._between` percorre essas lacunas; no total são 995.
 - **Estampa (texturas HD):** "Aplicar no jogo" grava, para cada uniforme pintado,
   substituições `texpage-P4-<hash da folha>-<hash da CLUT>-64x256-0-<y>-256x<h>-P0-15.png`
   em `<port>\mods\texture-packs\SLES-00511\replacements\modkit\<pacote>\` e liga o mod
   *HD Texture Packs*. Hash = XXH3-64 (`issmodkit/xxh3.py`, conferido com os vetores do
   psxrecomp).
-  - Cada página vira dois retângulos (linhas 0–119 e 128–255), porque o jogo reescreve
-    as linhas 120–127 das páginas 12–15 na partida.
+  - Cada página vira até três retângulos (linhas 0–119, 120–127 e 128–255). A faixa do meio
+    é separada porque o jogo pode reescrevê-la nas páginas 12–15 da VRAM: se isso acontecer,
+    só ela volta ao original. Sem ela, 70 quadros ficavam com a camisa sem desenho.
   - A CLUT entra no hash: a estampa só aparece com as cores daquele uniforme. Cada slot
     gera as duas variações de pele.
   - Cada pixel da folha mostra um único pixel do molde (o mais votado entre os quadros
@@ -183,11 +208,25 @@ o original soar rápido ou lento demais, ajuste a taxa do banco na aba Áudio.
   - O editor de pintura é `web/kitpaint.js` (usado em cada uniforme do editor de times);
     a prévia abre em "Estampa".
   - **Molde 20×29 (19/12/2026):** tronco 10×12 e mangas 5×4 retas na horizontal, saindo do
-    ombro. No quadro, o tronco é a faixa de colunas da camisa abaixo das axilas e o que sai
-    para os lados é manga; cada manga é girada (ombro → punho vira dentro → fora, lado de
-    fora do braço em cima). Todos os pixels do molde aparecem em algum quadro (o editor
+    ombro. Todos os pixels do molde aparecem em algum quadro (o editor
     risca os que não aparecerem). Pinturas no molde antigo (14×29) são convertidas na
     leitura (`kits.upgrade_design`).
+  - **Do quadro para o molde (27/12/2026, `kits._map_body`):** cada quadro é medido pelos
+    marcos do corpo, não pela caixa da silhueta. O eixo pescoço → cintura dá a inclinação
+    e a altura do tronco; a largura fica dentro do normal da vista (`TORSO_HALF`); cada
+    manga segue a linha ombro → punho, mesmo por cima do tronco; o meião segue joelho → pé,
+    com a faixa sempre nas 2 linhas de cima. De perfil a metade de trás mostra a beira das
+    costas do molde e a da frente, a beira do peito; em três quartos o meio do peito anda
+    para o lado (`TURN_SHIFT`). De perfil os dois meiões mostram o do lado da câmera.
+  - **Vista do quadro:** as tabelas de direção erram em alguns quadros soltos; as peças
+    dinâmicas corrigem (`view_by_pieces`: número = de costas, acabamento = de frente).
+  - **Jogador virado para a esquerda (27/12/2026):** o jogo espelha os quadros da direita, o
+    que trocava de lado uma faixa diagonal ou mangas diferentes. Cada CLUT sai agora duas
+    vezes: a normal e uma cópia quase igual (`kits.mirror_clut`: índice 14 com o bit mais
+    baixo do vermelho trocado), cuja textura tem o desenho invertido. O ModKit grava as
+    paletas com desenho em `<port>/times/espelho.bin`, e o plugin `iss.times` aponta o jogador
+    espelhado para a cópia. Precisa do mod Times novos ligado e do executável recompilado; sem
+    isso o desenho aparece, mas espelhado. A prévia do editor faz a mesma inversão.
   - **Gola e punhos** da folha comum usam os tons do calção (índices 10–12) em pedaços
     pequenos no alto da camisa: o mapeamento os trata como camisa (alto do tronco e ponta
     das mangas). A pintura lisa começa com eles na cor do calção, como no jogo.

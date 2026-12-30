@@ -354,7 +354,7 @@ const KitPaint = (() => {
     function paintFrame(img, W, ox, oy, f, pal, flip) {
       const d = img.data, M = mask();
       const kitc = S.mode === "estampa" ? new Map(f.km.map(([pos, side, shade, tx, ty]) => {
-        const c = S.D[side][ty][tx];
+        const c = S.D[side][ty][flip ? tpl().w - 1 - tx : tx];   // espelhado: o plugin usa a textura invertida
         return [pos, c ? kitColor(c, M[ty][tx], shade) : null];
       })) : null;
       for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) {

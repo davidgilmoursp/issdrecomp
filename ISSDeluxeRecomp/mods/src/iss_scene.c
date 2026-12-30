@@ -148,6 +148,27 @@ static void view_for_layer(View *v, uint32_t bg, int sn, int sd, int margin) {
     v->wl = cx - hw; v->wr = cx + hw; v->wt = cy - hh; v->wb = cy + hh;
 }
 
+/* Cara ou coroa: o mapa (2x3) so tem arte nas colunas de tiles 16..47, o que a tela 4:3
+ * mostra. O estadio se repete sem emenda a cada 32 colunas; so o telao (linhas 68..88)
+ * nao pode se repetir, e ali entram as 5 colunas de torcida entre um telao e outro. As
+ * nuvens cortadas na beira da tela original (linhas 13..18) ganham o resto do desenho,
+ * que existe em outra nuvem igual 5 linhas acima, ou saem. */
+#define TOSS_COL0 16
+#define TOSS_COLS 32
+static int toss_map(uint32_t bg) { return rd16(bg + BG_MAP_W) == 2u && rd16(bg + BG_MAP_H) == 3u; }
+static int toss_col(int tx, int *row) {
+    static const uint8_t gap[5] = { 30, 31, 0, 1, 2 };
+    const int c = tx - TOSS_COL0, ty = *row, edge = c - TOSS_COLS * fdiv(c, TOSS_COLS);
+    if (edge < 2 && ty >= 13 && ty <= 15) { *row = ty - 5; return TOSS_COL0 + 11 + edge; }
+    if (edge < 3 && ty >= 16 && ty <= 18) return TOSS_COL0 + 4;
+    if (c >= 0 && c < TOSS_COLS) return tx;
+    if (ty >= 68 && ty <= 88) {
+        const int i = c < 0 ? c + 2 : c - 30;
+        return TOSS_COL0 + gap[i - 5 * fdiv(i, 5)];
+    }
+    return TOSS_COL0 + edge;
+}
+
 /* ---- campo --------------------------------------------------------------- */
 static void emit_bg(uint32_t bg, int sn, int sd, int margin, uint32_t e1) {
     View v;
@@ -160,15 +181,17 @@ static void emit_bg(uint32_t bg, int sn, int sd, int margin, uint32_t e1) {
     const int ts = 8 * sn / sd;             /* lado do tile na tela */
     int tx0, tx1, ty0, ty1, last_cx = 0x7FFFFFFF, last_cy = 0x7FFFFFFF;
     uint32_t mptr = 0;
+    const int toss = margin > 0 && toss_map(bg);
     if (!mw || !mh || !map || !blocks || !meta) return;
     view_for_layer(&v, bg, sn, sd, margin);
     tx0 = fdiv(v.wl, 8); tx1 = fdiv(v.wr - 1, 8);
     ty0 = fdiv(v.wt, 8); ty1 = fdiv(v.wb - 1, 8);
     for (int ty = ty0; ty <= ty1; ty++) {
-        const int wy = clampi(ty * 8, 0, mh * 256 - 8);
+        const int wy0 = clampi(ty * 8, 0, mh * 256 - 8);
         const int sy = v.oy + fdiv(ty * 8 * sn, sd);
         for (int tx = tx0; tx <= tx1; tx++) {
-            const int wx = clampi(tx * 8, 0, mw * 256 - 8);
+            int row = wy0 >> 3;
+            const int wx = clampi((toss ? toss_col(tx, &row) : tx) * 8, 0, mw * 256 - 8), wy = row * 8;
             const int sx = v.ox + fdiv(tx * 8 * sn, sd);
             uint32_t t, u, vv, w[9];
             if ((wx >> 5) != last_cx || (wy >> 5) != last_cy) {
@@ -640,6 +663,70 @@ static void emit_hud(const uint32_t *w, uint32_t n, int margin) {
     put(w, n);
 }
 
+/* Disputa de penaltis: o fundo e a torcida se repetem nas margens; o cobrador e o
+ * goleiro contam como sprites do mundo e os textos e placas, como HUD (2.5D). */
+#define PK_TAKER_ROW 240u                   /* paletas do cobrador: linhas 240..243 */
+static void emit_penalty(const uint32_t *w, uint32_t n, uint32_t e1, int margin, int track) {
+    const uint32_t cmd = w[0] >> 24, op = cmd >> 5;
+    const int tex = (op == 3u || op == 1u) && (cmd & 4u);
+    const uint32_t clut = tex ? w[2] >> 16 : 0u, row = clut >> 6;
+    Box b;
+    if (op == 3u && tex && (row == 505u || ((cmd >> 3 & 3u) == 0u && w[1] == 0u && w[3] == (256u | (240u << 16))))) {
+        const int boxed = hud_box(w, n, &b);
+        for (int dx = -SCREEN_W; boxed && dx <= SCREEN_W; dx += 2 * SCREEN_W) {
+            uint32_t o[4];
+            if (margin <= 0 || n > 4u || b.x1 + dx <= -margin || b.x0 + dx >= SCREEN_W + margin) continue;
+            memcpy(o, w, n * 4u);
+            o[1] = xy(b.x0 + dx, b.y0);
+            put(o, n);
+        }
+        put(w, n);
+        return;
+    }
+    if (track && hud_box(w, n, &b)) {
+        const int taker = tex && (clut & 63u) >= 16u && (clut & 63u) < 32u && row >= PK_TAKER_ROW && row < PK_TAKER_ROW + 4u;
+        const int keeper = tex && row >= 488u && row <= 496u && b.y0 >= 40 && b.y1 <= 160;
+        const int cy = (b.y0 + b.y1) / 2;
+        if (taker || keeper) {
+            s_group = taker ? 1 : 2;
+            box_add(s_world, &s_nworld, b.x0, b.y0, b.x1, b.y1);
+        } else if (cy < 26 || cy >= 190) box_add(s_hud, &s_nhud, b.x0, b.y0, b.x1, b.y1);
+    }
+    (void)e1;
+    emit_hud(w, n, margin);
+}
+
+/* Cara ou coroa: placas (paletas na linha 511) e torcida com bandeiras (502/503) sao
+ * quads por cima do cenario e se repetem com ele nas margens. O relogio do telao usa as
+ * mesmas paletas, mas fica dentro do telao, que nao se repete. */
+static int emit_toss_prop(const uint32_t *w, uint32_t n, int margin) {
+    const uint32_t cmd = w[0] >> 24, row = n == 9u ? w[2] >> 22 : 0u;
+    int x0 = 0x7FFF, x1 = -0x8000;
+    /* sombra do teto sobre a torcida: linhas translucidas da largura da tela */
+    if ((cmd & 0xFCu) == 0x60u && n == 3u && margin > 0 && s11(w[1]) <= 0 && (w[2] & 0x3FFu) >= SCREEN_W - 1u) {
+        const uint32_t o[3] = { w[0], xy(-margin, s11(w[1] >> 16)),
+                                (uint32_t)(SCREEN_W + 2 * margin) | (w[2] & 0xFFFF0000u) };
+        put(o, 3);
+        return 1;
+    }
+    if ((cmd & 0xFCu) != 0x2Cu || (row != 511u && row != 502u && row != 503u)) return 0;
+    for (int k = 1; k < 9; k += 2) {
+        const int x = s11(w[k]);
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+    }
+    const int wy = (int)(int16_t)(w[1] >> 16) + rd16s(BG_BASE + BG_SCROLL_Y);
+    if (x0 >= 24 && x1 <= 240 && wy >= 552 && wy < 696) margin = 0;
+    for (int dx = -SCREEN_W; dx <= SCREEN_W; dx += SCREEN_W) {
+        uint32_t o[9];
+        if (dx && (margin <= 0 || x1 + dx <= -margin || x0 + dx >= SCREEN_W + margin)) continue;
+        memcpy(o, w, sizeof o);
+        for (int k = 1; k < 9; k += 2) o[k] = (w[k] & 0xFFFF0000u) | ((uint32_t)(s11(w[k]) + dx) & 0xFFFFu);
+        put(o, 9);
+    }
+    return 1;
+}
+
 static int cmp_box_area(const void *a, const void *b) {
     const Box *p = (const Box *)a, *q = (const Box *)b;
     const int pa = (p->x1 - p->x0) * (p->y1 - p->y0), qa = (q->x1 - q->x0) * (q->y1 - q->y0);
@@ -728,6 +815,52 @@ int iss_scene_in_match(void) {
     return s_bg_call && s_calls - s_bg_call <= 6u && s_vblanks - s_bg_vblank <= IN_MATCH_HOLD_VBLANKS;
 }
 
+/* Outras duas cenas de estadio usam os mesmos efeitos (widescreen, 2.5D, CRT), sem a
+ * camera afastada e sem esconder o HUD:
+ *   - cara ou coroa: a mesma camada de cenario do campo, com um mapa de 2x3 blocos
+ *     (512x768), mais larga do que a tela;
+ *   - disputa de penaltis: nao usa a camada. O fundo e um sprite de 256x240 em 8 bpp e
+ *     logo depois vem a faixa da torcida, 256x40 (paleta na linha 505). Os dois se
+ *     repetem sem emenda a cada 256 pixels, entao as margens mostram a repeticao. */
+static uint32_t s_pk_vblank;
+static int      s_pk_seen;
+#define PK_CROWD_ROW 505u
+static int toss_scene(void) {
+    return toss_map(BG_BASE) && rd32(BG_BASE + BG_MAP) &&
+           (rd16(BG_BASE + BG_ENABLED) != 0 ||
+            (s_bg_call && s_calls - s_bg_call <= 6u && s_vblanks - s_bg_vblank <= IN_MATCH_HOLD_VBLANKS));
+}
+int iss_scene_kind(void) {
+    if (iss_scene_in_match()) return ISS_SCENE_MATCH;
+    if (toss_scene()) return ISS_SCENE_TOSS;
+    if (s_pk_seen && s_vblanks - s_pk_vblank <= IN_MATCH_HOLD_VBLANKS) return ISS_SCENE_PENALTY;
+    return ISS_SCENE_NONE;
+}
+static int is_pk_back(const uint32_t *w) {
+    return (w[0] >> 24) == 0x64u && w[1] == 0u && w[3] == (256u | (240u << 16));
+}
+static int is_pk_crowd(const uint32_t *w) {
+    return (w[0] >> 24) == 0x64u && w[1] == 0u && w[3] == (256u | (40u << 16)) && (w[2] >> 22) == PK_CROWD_ROW;
+}
+/* A lista e a dos penaltis? Os dois sprites do fundo sao os primeiros. */
+static int pk_list(uint32_t addr) {
+    int back = 0;
+    for (int guard = 0, full = 0; guard < 4000 && full < 16; guard++) {
+        const uint32_t tag = rd32(addr), n = tag >> 24, next = tag & 0x00FFFFFFu;
+        if (n) full++;
+        for (uint32_t k = 0; k + 4u <= n && k < 8u; k++) {
+            uint32_t w[4];
+            if ((rd32(addr + 4u + 4u * k) >> 24) != 0x64u) continue;
+            for (uint32_t i = 0; i < 4u; i++) w[i] = rd32(addr + 4u + 4u * (k + i));
+            if (is_pk_back(w)) back = 1;
+            else if (back && is_pk_crowd(w)) return 1;
+        }
+        if (next == 0x00FFFFFFu) break;
+        addr = 0x80000000u | next;
+    }
+    return 0;
+}
+
 static uint32_t s_dbg_base, s_dbg_len;
 static View s_dbg_view;
 /* Depuracao: "freeze" repete a ultima lista da partida em todo quadro (a
@@ -787,30 +920,34 @@ static int iss_draw_otag(struct CPUState *cpu) {
     static const int kSN[4] = { 1, 3, 5, 1 }, kSD[4] = { 1, 4, 8, 2 };
     const IssSceneConfig cfg = g_iss_scene;
     const int zsel = s_zoom_override >= 0 ? s_zoom_override : cfg.zoom;
-    const int zoom = zsel < 0 || zsel > 3 ? 0 : zsel;
-    int margin = 0, in_match, hud = 0, bg_done[BG_LAYERS] = { 0, 0, 0 };
+    int zoom = zsel < 0 || zsel > 3 ? 0 : zsel;
+    int margin = 0, kind, hud = 0, bg_done[BG_LAYERS] = { 0, 0, 0 };
     uint32_t addr, e1 = 0xE1000000u, guard = 0;
     View view;
     int capturing = 0;
 
     if (s_cap_req && iss_scene_in_match()) { capturing = 1; s_cap_req--; }
-    const int hide_mask = (cfg.hd2d && cfg.hd2d_hide_hud ? 3 : 0) | (cfg.hud_hide & 3);
+    int hide_mask = (cfg.hd2d && cfg.hd2d_hide_hud ? 3 : 0) | (cfg.hud_hide & 3);
     if (!zoom && !cfg.wide && !cfg.hd2d && !hide_mask && !capturing) return 0;
     s_calls++;
     if (s_freeze_req && s_frozen && s_dbg_base) {
-        if (!iss_scene_in_match()) return 0;
+        if (!iss_scene_kind()) return 0;
         (void)psx_mod_set_host_gpu_draw_range(0, s_dbg_base, s_dbg_len * 4u);
         cpu->gpr[4] = s_dbg_base;
         return 0;
     }
     s_frozen = 0;
-    in_match = iss_scene_in_match();
-    if (cfg.wide && in_match) margin = psx_mod_widescreen_view_x_margin();
+    if (!iss_scene_in_match() && !toss_scene() && pk_list(cpu->gpr[4])) { s_pk_seen = 1; s_pk_vblank = s_vblanks; }
+    kind = iss_scene_kind();
+    const int pk = kind == ISS_SCENE_PENALTY;
+    int pk_back = 0;
+    if (kind != ISS_SCENE_MATCH) zoom = hide_mask = 0;
+    if (cfg.wide && kind) margin = psx_mod_widescreen_view_x_margin();
     if (margin < 0) margin = 0;
     if (margin > 200) margin = 200;
     s_nworld = s_nhud = s_nring = 0;
     s_group = 0;
-    if (!in_match) { psx_mod_counter_add("iss.scene.not_match", 1); publish_uniforms(0, 1, 1, 0); return 0; }
+    if (!kind) { psx_mod_counter_add("iss.scene.not_match", 1); publish_uniforms(0, 1, 1, 0); return 0; }
     iss_scene_alloc();
     if (!s_arena || !s_out) return 0;
 
@@ -825,7 +962,7 @@ static int iss_draw_otag(struct CPUState *cpu) {
     while (guard++ < 20000u) {
         const uint32_t tag = rd32(addr);
         const uint32_t n = tag >> 24, next = tag & 0x00FFFFFFu;
-        const int layer = bg_layer_of(addr);
+        const int layer = pk ? -1 : bg_layer_of(addr);
         if (layer >= 0 && addr >= BG_BASE + BG_STRIDE * (uint32_t)layer + BG_PRIMS) {
             if (!bg_done[layer]) {
                 bg_done[layer] = 1;
@@ -849,6 +986,14 @@ static int iss_draw_otag(struct CPUState *cpu) {
                  * das pecas dos jogadores saiam de outra pagina (pixels soltos). */
                 if ((cmd >> 5) == 1u && (cmd & 4u))
                     e1 = (e1 & ~0x9FFu) | ((w[i + ((cmd & 0x10u) ? 5u : 4u)] >> 16) & 0x9FFu);
+                if (pk) {
+                    if (is_pk_back(w + i) && len == 4u) pk_back = 1;
+                    if (cmd >= 0x20u && cmd < 0x80u) emit_penalty(w + i, len, e1, margin, cfg.hd2d);
+                    else put(w + i, len);
+                    i += len;
+                    continue;
+                }
+                if (kind == ISS_SCENE_TOSS && emit_toss_prop(w + i, len, margin)) { i += len; continue; }
                 if (!hud && bg_done[0] && cmd >= 0x20u && cmd < 0x80u && hud_starts(w + i, e1)) {
                     hud = 1;
                 }
@@ -886,11 +1031,12 @@ static int iss_draw_otag(struct CPUState *cpu) {
     /* O jogo entrega uma segunda lista por quadro, sem o campo (e nela que vao
      * os escurecimentos de tela cheia). So interessa ao widescreen, para os
      * fades cobrirem tambem as margens; nos outros casos passa direto. */
-    if (!bg_done[0] && !margin) return 0;
+    const int main_list = bg_done[0] || pk_back;
+    if (!main_list && !margin) return 0;
     s_out[s_len++] = 0x00FFFFFFu;
     if (!psx_mod_write_gpu_draw_memory(s_base, s_out, s_len * 4u)) return 0;
-    (void)psx_mod_set_host_gpu_draw_range(bg_done[0] ? 0u : 1u, s_base, s_len * 4u);
-    if (bg_done[0]) {
+    (void)psx_mod_set_host_gpu_draw_range(main_list ? 0u : 1u, s_base, s_len * 4u);
+    if (main_list) {
         publish_uniforms(1, sn, sd, margin);
         s_dbg_base = s_base; s_dbg_len = s_len; s_dbg_view = view;
         if (s_freeze_req) s_frozen = 1;
@@ -954,10 +1100,14 @@ static int s_last_margin;
  * na do jogo mas presa ao mapa, entao pode andar ate encostar uma borda. */
 static void view_bounds(int *lx, int *rx, int *ly, int *ry) {
     static const int kSN[4] = { 1, 3, 5, 1 }, kSD[4] = { 1, 4, 8, 2 };
-    const int z = g_iss_scene.zoom < 0 || g_iss_scene.zoom > 3 ? 0 : g_iss_scene.zoom;
+    const int kind = iss_scene_kind();
+    /* cara ou coroa e penaltis nao tem camera afastada: com a faixa de profundidade dela
+     * espremida, o numero do cobrador ia para tras da camisa */
+    const int still = kind == ISS_SCENE_TOSS || kind == ISS_SCENE_PENALTY;
+    const int z = still || g_iss_scene.zoom < 0 || g_iss_scene.zoom > 3 ? 0 : g_iss_scene.zoom;
     int margin = 0;
     if (g_iss_scene.wide) {
-        margin = iss_scene_in_match() ? psx_mod_widescreen_view_x_margin() : 0;
+        margin = kind ? psx_mod_widescreen_view_x_margin() : 0;
         if (margin <= 0) margin = s_last_margin;    /* fora da partida mantem a ultima */
         if (margin > 200) margin = 200;
         s_last_margin = margin;
@@ -994,6 +1144,36 @@ static int iss_depth(struct CPUState *cpu) {
     return 0;                        /* a funcao original segue com o y ja na faixa */
 }
 
+/* Saida de campo na substituicao. Aqui o jogo usa a marca "fora da tela"
+ * (+0x28) como regra, nao so para poupar animacao: a partida (parada no estado
+ * 14) so volta quando ela aparece nos que estao saindo:
+ *   - 0x80085D54: jogador substituido. Fora da tela, some e o jogo limpa o bit
+ *     0x8000 de 0x8017FE0C e devolve o estado anterior a 0x80180688;
+ *   - 0x800349E4: ultimo passo de quem mostra a placa. Fora da tela, some e o
+ *     jogo limpa o bit 1 de 0x8017FE0C.
+ * Os dois param logo depois da borda da tela original. Com a janela alargada
+ * continuavam "na tela" e a partida nunca voltava. So nestas rotinas a marca
+ * volta a valer pela janela original (as mesmas folgas dos testes do jogo). */
+#define SUB_PLAYER_FN    0x80085D54u
+#define SUB_OFFICIAL_FN  0x800349E4u
+#define OBJ_X            0x1Au
+#define OBJ_Y            0x1Eu
+#define OBJ_OFFSCREEN    0x28u
+static void mark_off_original_screen(uint32_t obj, int x0, int x1, int y0, int y1) {
+    if (!g_iss_scene.zoom && !g_iss_scene.wide) return;
+    const int x = rd16s(obj + OBJ_X), y = rd16s(obj + OBJ_Y);
+    if ((x < x0 || x >= x1 || y < y0 || y >= y1) && !rd16(obj + OBJ_OFFSCREEN))
+        psx_mod_write_half(obj + OBJ_OFFSCREEN, 1);
+}
+static int iss_sub_player_leaving(struct CPUState *cpu) {
+    mark_off_original_screen(cpu->gpr[4], -32, 288, -32, 288);
+    return 0;                        /* a rotina original segue */
+}
+static int iss_sub_official_leaving(struct CPUState *cpu) {
+    mark_off_original_screen(cpu->gpr[4], -64, 320, 0, 320);
+    return 0;
+}
+
 void iss_scene_widen_cull(void) {
     int lx, rx, ly, ry;
     if (!psx_mod_game_started()) return;
@@ -1028,4 +1208,8 @@ PSX_MOD_CONSTRUCTOR(iss_register_scene) {
     (void)func_override_add_guarded("iss.scene:draw-otag", DRAWOTAG_FN, iss_draw_otag, kGuard, 2, 0);
     static const uint32_t kDepthGuard[2] = { 0x3082FFFFu, 0x2C420180u };
     (void)func_override_add_guarded("iss.scene:depth", DEPTH_FN, iss_depth, kDepthGuard, 2, 0);
+    static const uint32_t kSubPlayerGuard[4] = { 0x27BDFFE8u, 0xAFB00010u, 0x00808021u, 0xAFBF0014u };
+    (void)func_override_add_guarded("iss.scene:sub-player", SUB_PLAYER_FN, iss_sub_player_leaving, kSubPlayerGuard, 4, 0);
+    static const uint32_t kSubOfficialGuard[4] = { 0x27BDFFE8u, 0xAFBF0010u, 0x84820028u, 0x3C03801Du };
+    (void)func_override_add_guarded("iss.scene:sub-official", SUB_OFFICIAL_FN, iss_sub_official_leaving, kSubOfficialGuard, 4, 0);
 }

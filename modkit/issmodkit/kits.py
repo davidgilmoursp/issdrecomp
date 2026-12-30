@@ -135,7 +135,8 @@ def template_info(an: dict | None = None) -> dict:
     if an:
         reach = [[[0] * TPL_W for _ in range(TPL_H)] for _ in range(2)]
         for side, tx, ty in an["pagemap"].values():
-            reach[0 if side == "f" else 1][ty][tx] = 1
+            for x in (tx, TPL_W - 1 - tx):       # direita e esquerda
+                reach[0 if side == "f" else 1][ty][x] = 1
         out["reach"] = [["".join(str(v) for v in r) for r in R] for R in reach]
         out["trim"] = [["".join("1" if (v, x, y) in an["trim"] else "0" for x in range(TPL_W)) for y in range(TPL_H)]
                        for v in (0, 1)]
@@ -203,6 +204,34 @@ def parse_frame(exe: bytes, addr: int):
     return parts
 
 
+def _is_player(parts) -> bool:
+    """Quadro plausível e com corpo de jogador (peças da coluna 8)."""
+    return (all(-64 <= dx < 64 and -96 <= dy < 64 for _, dx, dy, _ in parts)
+            and any(f & 15 == 8 and tile < 0x6000 for f, _, _, tile in parts))
+
+
+def _frame_end(parts, addr: int) -> int:
+    """Endereço do próximo quadro (alinhado em 4 bytes)."""
+    return (addr + 1 + sum(4 if f & 0x20 else 5 for f, _, _, _ in parts) + 3) & ~3
+
+
+def _between(exe: bytes, known: list[int]) -> list[tuple[int, int]]:
+    """Quadros nas lacunas entre os conhecidos: [(endereço, quadro conhecido anterior)].
+    Uma lacuna só vale se a sequência de quadros termina exatamente no próximo conhecido."""
+    out = []
+    for prev, nxt in zip(known, known[1:]):
+        a, chain = _frame_end(parse_frame(exe, prev), prev), []
+        while a < nxt and nxt - prev < 0x200:
+            p = parse_frame(exe, a)
+            if not p:
+                break
+            chain.append((a, prev))
+            a = _frame_end(p, a)
+        if a == nxt:
+            out += chain
+    return out
+
+
 def _pointers(exe: bytes, lo: int, hi: int) -> dict[int, list[int]]:
     out: dict[int, list[int]] = {}
     words = struct.unpack_from(f"<{(len(exe) - EXE_HEADER) // 4}I", exe, EXE_HEADER)
@@ -212,7 +241,7 @@ def _pointers(exe: bytes, lo: int, hi: int) -> dict[int, list[int]]:
     return out
 
 
-def _views(exe: bytes, frames: set[int]) -> dict[int, str]:
+def _views(exe: bytes, frames: set[int]):
     """Rótulo de direção de cada quadro, pelas tabelas de 8 direções."""
     words = struct.unpack_from(f"<{(len(exe) - EXE_HEADER) // 4}I", exe, EXE_HEADER)
 
@@ -289,13 +318,18 @@ class Sprites:
         frames = {}
         for a in sorted(_pointers(exe, FRAME_LO, FRAME_HI)):
             p = parse_frame(exe, a)
-            if not p or not all(-64 <= dx < 64 and -96 <= dy < 64 for _, dx, dy, _ in p):
-                continue
-            if not any(f & 15 == 8 and tile < 0x6000 for f, _, _, tile in p):
-                continue  # só quadros com corpo de jogador
-            frames[a] = p
-        self.frames = frames
+            if p and _is_player(p):
+                frames[a] = p
         self.views, self.seqs, self.groups = _views(exe, set(frames))
+        # Alguns quadros não têm ponteiro (o jogo calcula o endereço): são o último de cada
+        # direção, guardado logo depois dos outros, e por isso têm a vista do anterior.
+        for a, prev in _between(exe, sorted(frames)):
+            p = parse_frame(exe, a)
+            if _is_player(p):
+                frames[a] = p
+                if prev in self.views:
+                    self.views[a] = self.views[prev]
+        self.frames = frames
 
     @staticmethod
     def where(tile: int, x: int, y: int) -> tuple[int, int, int]:
@@ -408,66 +442,292 @@ def guess_view(train: list, img: dict) -> str:
     return max(votes, key=votes.get)
 
 
-def _split_sleeves(shirt: set, view: str):
-    """Separa tronco e mangas. O tronco é a faixa de colunas que a camisa ocupa na metade
-    de baixo (abaixo das axilas); o que sai dela para os lados são as mangas. De perfil a
-    manga fica por cima do tronco e não dá para separar."""
-    if not shirt or view == "lado":
-        return shirt, set(), set()
-    _, y0, _, h = _bbox(shirt)
-    lows = [y for y in range(y0 + h // 2, y0 + h)]
-    lefts, rights = [], []
-    for y in lows:
-        xs = [p[0] for p in shirt if p[1] == y]
-        if xs:
-            lefts.append(min(xs))
-            rights.append(max(xs))
-    if not lefts:
-        return shirt, set(), set()
-    lefts.sort()
-    rights.sort()
-    tx0, tx1 = lefts[len(lefts) // 2], rights[len(rights) // 2]
-    torso = {p for p in shirt if tx0 <= p[0] <= tx1}
-    left = {p for p in shirt if p[0] < tx0}
-    right = {p for p in shirt if p[0] > tx1}
-    # pedaços soltos e pequenos demais ficam no tronco
-    for side in (left, right):
-        if len(side) < 3:
-            torso |= side
-            side.clear()
-    return torso, left, right
+# ---- modelo de corpo: do quadro para o molde --------------------------------------
+# Cada quadro é medido pelos marcos do próprio sprite (cabelo, gola, punhos, encontro da
+# camisa com o calção, faixa do meião) e não pela caixa da silhueta, que muda com os
+# braços e as pernas. O desenho acompanha a inclinação do corpo e tem sempre a mesma
+# escala; nas vistas giradas aparece a parte do molde que está virada para a câmera.
+# meia largura do tronco na tela, por vista: (mínima, máxima)
+TORSO_HALF = {"frente": (4.0, 5.5), "costas": (4.0, 5.5), "tres_frente": (3.5, 5.0),
+              "tres_costas": (3.5, 5.0), "lado": (3.0, 4.5)}
+TURN_SHIFT = 0.25     # três quartos: quanto o meio do peito/costas anda para o lado
+SLEEVE_REACH = 1.8    # distância máxima do eixo ombro-punho para a manga sobre o tronco
 
 
-def _sleeve_coords(pts: set, torso: set, outward: int) -> dict:
-    """Coordenadas de cada pixel de uma manga no molde horizontal: ``along`` (0 = ombro,
-    1 = punho) e ``across`` (0 = lado de fora do braço, em cima no molde). ``outward`` =
-    -1 para a manga da esquerda da imagem, +1 para a da direita."""
-    if torso:
-        tx = sum(p[0] for p in torso) / len(torso)
-        ty = min(p[1] for p in torso)
-    else:
-        tx, ty = sum(p[0] for p in pts) / len(pts), min(p[1] for p in pts)
-    # ombro = pixel da manga mais perto do alto do tronco
-    sx, sy = min(pts, key=lambda p: (p[0] - tx) ** 2 * 0.25 + (p[1] - ty) ** 2 + abs(p[0] - tx))
-    far = max(pts, key=lambda p: (p[0] - sx) ** 2 + (p[1] - sy) ** 2)
-    dx, dy = far[0] - sx, far[1] - sy
-    n = (dx * dx + dy * dy) ** 0.5
-    if n < 1:
-        dx, dy, n = 0.0, 1.0, 1.0
-    dx, dy = dx / n, dy / n
-    px, py = -dy, dx                       # perpendicular; aponta para fora do corpo
-    if px * outward < 0 or (abs(px) < 1e-6 and py > 0):
-        px, py = -px, -py
-    along = {p: (p[0] - sx) * dx + (p[1] - sy) * dy for p in pts}
-    across = {p: (p[0] - sx) * px + (p[1] - sy) * py for p in pts}
-    a0, a1 = min(along.values()), max(along.values())
-    c0, c1 = min(across.values()), max(across.values())
-    out = {}
-    for p in pts:
-        fa = (along[p] - a0 + 0.5) / (a1 - a0 + 1)
-        fc = (c1 - across[p] + 0.5) / (c1 - c0 + 1)      # mais para fora = mais em cima
-        out[p] = (fa, fc)
-    return out
+def _mean(pts) -> tuple[float, float]:
+    n = len(pts)
+    return sum(p[0] for p in pts) / n, sum(p[1] for p in pts) / n
+
+
+def _dist(a, b) -> float:
+    return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
+
+
+def _unit(a, b, default=(0.0, 1.0)) -> tuple[float, float]:
+    n = _dist(a, b)
+    return ((b[0] - a[0]) / n, (b[1] - a[1]) / n) if n >= 1 else default
+
+
+def _median(v: list) -> float:
+    v = sorted(v)
+    return (v[len(v) // 2] + v[(len(v) - 1) // 2]) / 2
+
+
+def _near(p, pts: set, r: int) -> bool:
+    return any((p[0] + dx, p[1] + dy) in pts for dx in range(-r, r + 1) for dy in range(-r, r + 1))
+
+
+def _around(view: str, s: float) -> tuple[str, float]:
+    """Volta do corpo: posição ``s`` na tela (-1 = esquerda, 1 = direita; o jogador de
+    lado olha para a direita) -> (vista do molde, fração da largura da peça)."""
+    s = min(1.0, max(-1.0, s))
+    if view == "lado":        # metade de trás = beira das costas; da frente = beira do peito
+        return ("c", 1 + s / 2) if s < 0 else ("f", s / 2)
+    c = {"tres_frente": TURN_SHIFT, "tres_costas": -TURN_SHIFT}.get(view, 0.0)
+    f = (s + 1) / (c + 1) / 2 if s < c else 0.5 + (s - c) / (1 - c) / 2
+    return "f" if view in ("frente", "tres_frente") else "c", f
+
+
+def view_by_pieces(parts, view: str) -> str:
+    """Corrige a vista pelas peças que o jogo põe por cima do corpo: o número da camisa
+    (0x6020-0x6025) só entra em quadros de costas, e o acabamento do peito
+    (0x6018-0x601F), nos de frente. As tabelas de direção erram em alguns quadros soltos."""
+    for _, _, _, tile in parts:
+        t = tile - 0x6000
+        if 0x20 <= t <= 0x24 and view not in ("costas", "tres_costas"):
+            return "costas" if t in (0x20, 0x23) else "tres_costas"
+        if t == 0x25 and view in ("frente", "tres_frente"):
+            return "tres_costas"
+        if t in (0x18, 0x1F) and view not in ("frente", "tres_frente"):
+            return "frente"
+        if t == 0x19 and view not in ("frente", "tres_frente") or \
+                t in (0x1A, 0x1B) and view in ("costas", "tres_costas"):
+            return "tres_frente"
+        if 0x1C <= t <= 0x1E and view in ("costas", "tres_costas"):
+            return "lado"
+    return view
+
+
+def _split_tones(img: dict):
+    """Separa pelas cores e pela posição: camisa, gola/punhos, calção, meião e a faixa do
+    meião (que usa os tons da camisa)."""
+    tone_short = {p for p, i in img.items() if i in SHORTS}
+    tone79 = {p for p, i in img.items() if i in SHIRT}
+    socks = {p for p, i in img.items() if i in SOCKS}
+    # a faixa do meião é um pedaço pequeno encostado nele; a camisa é a peça grande
+    comps = sorted(_components(tone79), key=len, reverse=True)
+    shirt, ring = set(), set()
+    for k, comp in enumerate(comps):
+        is_ring = k > 0 and len(comp) <= 16 and any(_near(p, socks, 1) for p in comp)
+        (ring if is_ring else shirt).update(comp)
+    # gola e punhos: pedaços pequenos com os tons do calção encostados na camisa, longe
+    # da peça grande (o calção)
+    trim, shorts = set(), set()
+    comps = sorted(_components(tone_short), key=len, reverse=True)
+    for k, comp in enumerate(comps):
+        small = len(comp) <= 8 and (k > 0 or len(shirt) > 40) and any(_near(p, shirt, 1) for p in comp)
+        if small and k > 0 and any(_near(p, comps[0], 1) for p in comp):
+            small = False
+        (trim if small else shorts).update(comp)
+    return shirt, trim, shorts, socks, ring
+
+
+def _map_body(img: dict, view: str) -> tuple[dict, set]:
+    """Pixel do quadro -> (vista, tx, ty) e o conjunto de pixels de gola e punhos. O jogo
+    só tem quadros virados para a direita (os da esquerda são espelhados na tela)."""
+    shirt, trim, shorts, socks, ring = _split_tones(img)
+    kit: dict = {}
+    front = "c" if view in ("costas", "tres_costas") else "f"
+    down = (0.0, 1.0)
+    waist = None
+
+    if shirt:
+        mid = _mean(shirt)
+        hair = [p for p, i in img.items() if i == 1]
+        hair = max(_components(set(hair)), key=len) if hair else None
+        head = _mean(hair) if hair else (mid[0], min(p[1] for p in shirt) - 4)
+        # pescoço: o ponto da camisa mais perto da cabeça, na linha cabeça -> camisa
+        ax = _unit(head, mid)
+        line = [p for p in shirt | trim
+                if abs((p[0] - head[0]) * -ax[1] + (p[1] - head[1]) * ax[0]) <= 2] or list(shirt)
+        neck = min(line, key=lambda p: _dist(p, head))
+        collar, cuffs = set(), []
+        for comp in _components(trim):
+            if _dist(_mean(comp), neck) <= 3:
+                collar |= comp
+            else:
+                cuffs.append(comp)
+        if collar:
+            neck = _mean(collar)
+        # cintura: onde a camisa encontra o calção
+        touch = [p for p in shirt if _near(p, shorts, 1)] or [p for p in shirt if _near(p, shorts, 3)]
+        if len(touch) >= 3:
+            waist = _mean(touch)
+        elif shorts:
+            sc = _mean(shorts)
+            waist = min(shirt, key=lambda p: _dist(p, sc))
+        if waist is None or _dist(neck, waist) < 5:
+            waist = (2 * mid[0] - neck[0], 2 * mid[1] - neck[1])
+        down = _unit(neck, waist)
+        side = (down[1], -down[0])          # para a direita da imagem com o jogador em pé
+
+        def body(p):
+            x, y = p[0] - neck[0], p[1] - neck[1]
+            return x * side[0] + y * side[1], x * down[0] + y * down[1]
+
+        length = max(5.0, _dist(neck, waist))
+        # pedaço de calção cortado por um braço na frente não é punho
+        for comp in [c for c in cuffs if body(_mean(c))[1] > 0.78 * length]:
+            if any(_near(p, shorts, 3) for p in comp):
+                cuffs.remove(comp)
+                trim -= comp
+                shorts |= comp
+        pos = {p: body(p) for p in shirt | trim}
+        # largura: beiras do tronco abaixo das axilas, dentro do normal da vista
+        rows: dict = {}
+        for p in shirt:
+            u, v = pos[p]
+            if 0.45 * length <= v <= length:
+                rows.setdefault(round(v), []).append(u)
+        lo, hi = TORSO_HALF[view]
+        if rows:
+            left, right = _median([min(r) for r in rows.values()]), _median([max(r) for r in rows.values()])
+            half = min(hi, max(lo, (right - left + 1) / 2))
+            center = min(1.5, max(-1.5, (left + right) / 2))
+        else:
+            half, center = (lo + hi) / 2, 0.0
+
+        # mangas: ombro -> punho. De perfil só se vê a manga do lado da câmera.
+        def at(u, v):
+            return neck[0] + side[0] * u + down[0] * v, neck[1] + side[1] * u + down[1] * v
+
+        near_arm = {"lado": "manga_e", "tres_frente": "manga_e", "tres_costas": "manga_d"}.get(view)
+        if view == "lado":
+            shoulder = {"manga_e": at(center, 2.0)}
+        else:
+            shoulder = {"manga_e": at(center - half + 0.5, 1.5), "manga_d": at(center + half - 0.5, 1.5)}
+        end: dict = {}
+        cuff_px: dict = {k: set() for k in shoulder}
+        for comp in sorted(cuffs, key=len, reverse=True):
+            c = _mean(comp)
+            part = min(shoulder, key=lambda k: _dist(shoulder[k], c))
+            if _dist(shoulder[part], c) > 9:
+                continue
+            cuff_px[part] |= comp
+            end.setdefault(part, c)
+        sleeve: dict = {k: set(v) for k, v in cuff_px.items()}
+        for p in shirt:
+            u, v = pos[p][0] - center, pos[p][1]
+            out = None
+            if view != "lado" and abs(u) > half + 0.25 and v < 0.95 * length:
+                out = "manga_e" if u < 0 else "manga_d"
+            else:
+                for part, c in end.items():     # manga por cima do tronco
+                    a = shoulder[part]
+                    n = max(1.0, _dist(a, c))
+                    d = ((c[0] - a[0]) / n, (c[1] - a[1]) / n)
+                    t = (p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]
+                    w = abs((p[1] - a[1]) * d[0] - (p[0] - a[0]) * d[1])
+                    reach = SLEEVE_REACH if part == near_arm else 1.0
+                    if (0 if part == near_arm else 1) <= t <= n and w <= reach:
+                        out = part
+                        break
+            if out:
+                sleeve[out].add(p)
+        for part, pts in sleeve.items():
+            if len(pts) < 3 and not cuff_px[part]:
+                continue                        # pontas soltas ficam no tronco
+            a = shoulder[part]
+            tip = end.get(part) or max(pts, key=lambda p: _dist(p, a))
+            d = _unit(a, tip, down)
+            out = -1 if part == "manga_e" else 1
+            n = (d[1] * out, -d[0] * out)       # para o lado de fora do braço, com ele caído
+            al = {p: (p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1] for p in pts}
+            ac = {p: (p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1] for p in pts}
+            a0, a1 = min(al.values()), max(al.values())
+            c0, c1 = min(ac.values()), max(ac.values())
+            for p in pts:
+                # o punho é sempre a última coluna da manga
+                fa = 1.0 if p in cuff_px[part] else min(0.79, (al[p] - a0 + 0.5) / (a1 - a0 + 1) * 0.9)
+                fc = (c1 - ac[p] + 0.5) / (c1 - c0 + 1)
+                kit[p] = (front,) + _to_template(part, 1 - fa if part == "manga_e" else fa, fc)
+        for p in shirt | trim:
+            if p in kit:
+                continue
+            u, v = pos[p]
+            vs, fx = _around(view, (u - center) / half)
+            _, tx, ty = (vs,) + _to_template("camisa", fx, (v + 0.5) / (length + 1))
+            if p in collar:                     # gola: alto do tronco, no meio
+                tx, ty = min(11, max(8, tx)), 0
+            elif ty == 0 and 8 <= tx <= 11:
+                ty = 1
+            kit[p] = (vs, tx, ty)
+
+    if shorts:
+        c = _mean(shorts)
+        top = waist or (c[0], min(p[1] for p in shorts))
+        # o calção segue o tronco, sem deitar mais do que a direção cintura -> calção
+        d = _unit(top, c, down)
+        d = _unit((0, 0), (d[0] + down[0], d[1] + down[1] + 1e-6), down) if abs(d[0] + down[0]) + abs(d[1] + down[1]) > 1 else down
+        e = (d[1], -d[0])
+        us = {p: (p[0] - c[0]) * e[0] + (p[1] - c[1]) * e[1] for p in shorts}
+        vs_ = {p: (p[0] - c[0]) * d[0] + (p[1] - c[1]) * d[1] for p in shorts}
+        u0, u1, v0, v1 = min(us.values()), max(us.values()), min(vs_.values()), max(vs_.values())
+        for p in shorts:
+            s, fx = _around(view, 2 * (us[p] - u0 + 0.5) / (u1 - u0 + 1) - 1)
+            kit[p] = (s,) + _to_template("calcao", fx, (vs_[p] - v0 + 0.5) / (v1 - v0 + 1))
+
+    legs = socks | ring
+    if legs:
+        hip = _mean(shorts) if shorts else waist or (_mean(legs)[0], min(p[1] for p in legs) - 8)
+        comps = sorted(_components(legs), key=len, reverse=True)
+        groups = [comps[0]]
+        for comp in comps[1:]:
+            c = _mean(comp)
+            g = min(groups, key=lambda g: min(_dist(p, c) for p in g))
+            if min(_dist(p, c) for p in g) <= 3 or len(groups) == 2 or len(comp) < 4:
+                g |= comp
+            else:
+                groups.append(comp)
+        if len(groups) == 1 and view != "lado":
+            x0, _, w, _ = _bbox(legs)
+            if w >= 6:                          # pernas encostadas: divide ao meio
+                m = x0 + w / 2
+                halves = [{p for p in legs if p[0] < m}, {p for p in legs if p[0] >= m}]
+                groups = [g for g in halves if g]
+        groups.sort(key=lambda g: _mean(g)[0])
+        for k, g in enumerate(groups):
+            if len(groups) == 2:
+                left = k == 0
+            else:
+                left = _mean(g)[0] <= hip[0]
+            rg, sk = g & ring, g & socks
+            c = _mean(g)
+            knee = _mean(rg) if rg else min(g, key=lambda p: _dist(p, hip))
+            d = _unit(knee, _mean(sk) if sk else c)      # joelho -> pé
+            e = (d[1], -d[0])
+            if e[0] < 0 and abs(d[1]) < 0.5:
+                e = (-e[0], -e[1])
+            us = {p: (p[0] - c[0]) * e[0] + (p[1] - c[1]) * e[1] for p in g}
+            al = {p: (p[0] - knee[0]) * d[0] + (p[1] - knee[1]) * d[1] for p in g}
+            u0, u1 = min(us.values()), max(us.values())
+            sv = [al[p] for p in sk] or [0.0]
+            s0, s1 = min(sv), max(sv)
+            for p in g:
+                f = (us[p] - u0 + 0.5) / (u1 - u0 + 1)
+                # a faixa do jogo é sempre a do molde (2 linhas de cima); o resto, as 6 de baixo
+                fy = 0.2 if p in rg and al[p] > 0 else 0.05 if p in rg else 0.25 + 0.75 * (al[p] - s0 + 0.5) / (s1 - s0 + 1)
+                # de perfil as duas pernas mostram o meião do lado da câmera
+                part = "meiao_e" if left or view == "lado" else "meiao_d"
+                kit[p] = (front,) + _to_template(part, f, fy)
+    return kit, trim
+
+
+def frame_flipped(parts) -> bool:
+    """As peças do corpo já vêm espelhadas nos dados do quadro (pares de frente/costas).
+    Mesma regra do plugin iss.times (frame_is_flipped)."""
+    body = [f for f, _, _, tile in parts if tile < 0x6000 and f & 15 == 8]
+    return 2 * sum(1 for f in body if f & 0x80) > len(body)
 
 
 def map_frame(sp: Sprites, parts, view: str | None, train: list | None = None):
@@ -478,79 +738,8 @@ def map_frame(sp: Sprites, parts, view: str | None, train: list | None = None):
     img = sp.compose(parts, src)
     if not img:
         return None
-    tone_short = {p for p, i in img.items() if i in SHORTS}
-    tone79 = {p for p, i in img.items() if i in SHIRT}
-    socks = {p for p, i in img.items() if i in SOCKS}
-    # gola e punhos: pedaços pequenos com os tons do calção no alto da camisa (o calção
-    # de verdade é a peça grande, embaixo)
-    trim, shorts = set(), set()
-    if tone79:
-        _, sy0, _, sh = _bbox(tone79)
-        limit = sy0 + sh * 0.75
-        for comp in _components(tone_short):
-            cy = sum(p[1] for p in comp) / len(comp)
-            (trim if len(comp) <= 8 and cy < limit else shorts).update(comp)
-    else:
-        shorts = tone_short
-    # a faixa no alto do meião usa os tons da camisa: é um pedaço pequeno, abaixo
-    # do calção e encostado no meião (em quadros de jogador caído o tronco pode
-    # ficar abaixo do calção, por isso o tamanho e o contato contam)
-    shirt, ring = set(), set()
-    cy_short = sum(p[1] for p in shorts) / len(shorts) if shorts else None
-    for comp in _components(tone79):
-        cy = sum(p[1] for p in comp) / len(comp)
-        touches = any((x + dx, y + dy) in socks for x, y in comp
-                      for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
-        is_ring = touches and len(comp) <= 16 and (cy_short is None or cy > cy_short)
-        (ring if is_ring else shirt).update(comp)
-    shirt |= trim
-    view = view or guess_view(train or [], img)
-    side = view in ("frente", "tres_frente", "lado") and "f" or "c"
-    kit = {}
-
-    def put(pts, part, squeeze=False):
-        if not pts:
-            return
-        x0, y0, w, h = _bbox(pts)
-        for (x, y) in pts:
-            fx = (x - x0 + 0.5) / w
-            fy = (y - y0 + 0.5) / h
-            if squeeze:  # perfil: só o meio do molde aparece
-                fx = 0.25 + fx * 0.5
-            kit[(x, y)] = (side,) + _to_template(part, fx, fy)
-
-    torso, sl_left, sl_right = _split_sleeves(shirt, view)
-    put(torso, "camisa", view == "lado")
-    # Mangas: na imagem, a manga da esquerda é a da esquerda do molde de frente; de costas
-    # o molde também é visto de trás, então vale o mesmo lado da imagem.
-    for pts, part, outward in ((sl_left, "manga_e", -1), (sl_right, "manga_d", 1)):
-        if not pts:
-            continue
-        x0, y0, w, h = PARTS[part]
-        for p, (fa, fc) in _sleeve_coords(pts, torso, outward).items():
-            # manga da esquerda: ombro na coluna de dentro (x0+w-1), punho na de fora (x0)
-            fx = 1 - fa if part == "manga_e" else fa
-            kit[p] = (side,) + _to_template(part, fx, fc)
-    put(shorts, "calcao", view == "lado")
-    legs = socks | ring
-    if legs:
-        comps = sorted(_components(legs), key=len, reverse=True)
-        if len(comps) >= 2 and len(comps[1]) >= 4:
-            a, b = comps[0], comps[1]
-            for c in comps[2:]:  # pedaços soltos vão para a perna mais próxima
-                cx = sum(p[0] for p in c) / len(c)
-                ax = sum(p[0] for p in a) / len(a)
-                bx = sum(p[0] for p in b) / len(b)
-                (a if abs(cx - ax) <= abs(cx - bx) else b).update(c)
-            ax = sum(p[0] for p in a) / len(a)
-            bx = sum(p[0] for p in b) / len(b)
-            left, right = (a, b) if ax <= bx else (b, a)
-        else:
-            mid = sorted(p[0] for p in legs)[len(legs) // 2]
-            left = {p for p in legs if p[0] < mid} or legs
-            right = {p for p in legs if p[0] >= mid}
-        put(left, "meiao_e")
-        put(right, "meiao_d")
+    view = view_by_pieces(parts, view or guess_view(train or [], img))
+    kit, trim = _map_body(img, view)
     return {"img": img, "src": src, "kit": kit, "view": view, "trim": trim}
 
 
@@ -558,6 +747,7 @@ def encode_frame(m: dict, pagemap: dict) -> dict:
     """Quadro para a prévia. O uniforme usa o mapa por pixel da folha (o mesmo das
     texturas HD), então a prévia mostra o que o jogo vai desenhar."""
     img, src = m["img"], m["src"]
+    flipped = frame_flipped(m.get("parts", ()))
     x0, y0, w, h = _bbox(img)
     idx = bytearray(w * h)
     kmap = bytearray()
@@ -567,6 +757,8 @@ def encode_frame(m: dict, pagemap: dict) -> dict:
         t = pagemap.get(src[(x, y)]) if i in SHADE else None
         if t:
             vside, tx, ty = t
+            if flipped:
+                tx = TPL_W - 1 - tx
             kmap += struct.pack("<HBBB", pos, (0 if vside == "f" else 1) << 4 | SHADE[i], tx, ty)
     # peças dinâmicas desenhadas por cima do corpo: acabamento do time (0x6018-0x601F) e
     # número da camisa (0x6020-0x6025); o penteado especial (0x6000-0x6017) fica de fora
@@ -602,7 +794,12 @@ def _analyse(ws: Workspace) -> dict:
                     m["parts"] = parts
                     by_key[key] = by_addr[a] = m
                     maps.append(m)
+                    # a folha é votada como aparece sem espelho; quadros já virados
+                    # usam a textura invertida (hd_images_clut)
+                    flipped = frame_flipped(parts)
                     for p, t in m["kit"].items():
+                        if flipped:
+                            t = (t[0], TPL_W - 1 - t[1], t[2])
                         c = votes.setdefault(m["src"][p], {})
                         c[t] = c.get(t, 0) + 1
             pagemap = {s: max(c, key=c.get) for s, c in votes.items()}
@@ -682,13 +879,17 @@ def sprite_data(ws: Workspace) -> dict:
 
 
 # ---- estampa: pacote de texturas HD (psxrecomp / formato DuckStation) ------------------
-# Cada página de sprite vira duas substituições "texpage" P4 (linhas 0-119 e 128-255: na
-# partida o jogo reescreve as linhas 120-127 das páginas 12-15 da VRAM, e o hash da
-# origem precisa bater com a VRAM). A identidade junta o hash XXH3 dos pixels da folha
+# Cada página de sprite vira até três substituições "texpage" P4: linhas 0-119, 120-127 e
+# 128-255. A faixa do meio é separada porque o jogo pode reescrevê-la nas páginas 12-15 da
+# VRAM, e o hash da origem precisa bater com a VRAM: assim só ela volta ao original. Sem
+# ela, a camisa de 70 quadros (peças nas linhas 112-127) ficava sem o desenho. A identidade junta o hash XXH3 dos pixels da folha
 # e o hash das 16 cores da CLUT do time, então a estampa só aparece quando as cores
 # salvas no mod estão ativas no jogo.
 GAME_ID = "SLES-00511"
-HD_RECTS = ((0, 120), (128, 128))
+HD_RECTS = ((0, 120), (120, 8), (128, 128))
+# No cara ou coroa o jogo põe paletas nas linhas 240-255 da página 5 da folha (a dos
+# capitães), e a área (128, 128) deixa de bater. Esta para antes delas.
+TOSS_RECT = (5, 128, 112)
 GROUP_SLOTS = {"camisa": (0, 1, 2), "calcao": (3, 4, 5), "meiao": (6, 7, 7)}
 
 
@@ -712,13 +913,18 @@ def kit_color(painted: str, part_code: int, shade: int, colors: list[str]) -> tu
     return tuple(min(255, round(v * f)) for v in _hex_rgb(painted))
 
 
+def design_cluts(ws: Workspace, mod: str, design: dict) -> list[list[int]]:
+    data = ws.read_effective(mod, KIT_FILES[0])
+    return [_clut(data, design["team"], col) for col in KIT_COLS[int(design["tipo"])]]
+
+
 def hd_images(ws: Workspace, mod: str, design: dict) -> list[tuple[str, int, bytes]]:
     """(nome do arquivo, altura, RGBA) de todas as substituições de um uniforme salvo."""
-    team, tipo = design["team"], int(design["tipo"])
-    data = ws.read_effective(mod, KIT_FILES[0])
-    cluts = [_clut(data, team, col) for col in KIT_COLS[tipo]]
-    return hd_images_clut(ws, cluts, design["colors"],
-                          [upgrade_design(design["frente"]), upgrade_design(design["costas"])])
+    from . import cobrador
+    cluts = design_cluts(ws, mod, design)
+    front, back = upgrade_design(design["frente"]), upgrade_design(design["costas"])
+    return hd_images_clut(ws, cluts, design["colors"], [front, back]) + \
+        cobrador.hd_images(ws, cluts[0], design["colors"], back)
 
 
 def valid_design(D) -> bool:
@@ -741,43 +947,74 @@ def valid_design(D) -> bool:
     return True
 
 
+MIRROR_IDX = 14      # índice que diferencia a paleta dos jogadores espelhados
+
+
+def mirror_clut(clut: list[int]) -> list[int]:
+    """Paleta usada pelo plugin iss.times nos jogadores que o jogo espelha: igual à do
+    time, menos o bit mais baixo do vermelho do índice 14."""
+    out = list(clut)
+    out[MIRROR_IDX] = (out[MIRROR_IDX] ^ 1) or 0x8000
+    return out
+
+
 def hd_images_clut(ws: Workspace, cluts: list[list[int]], colors: list[str],
                    D: list) -> list[tuple[str, int, bytes]]:
     """Substituições de um uniforme para cada CLUT dada (uma por variação de pele), com
-    as 8 cores ``colors`` e a pintura ``D`` = [frente, costas]."""
-    an = _analyse(ws)
-    sp, pm = an["sp"], an["pagemap"]
-    pages = sorted({k[0] for k in pm})
+    as 8 cores ``colors`` e a pintura ``D`` = [frente, costas]. Cada CLUT sai duas vezes:
+    a normal e a dos jogadores espelhados (``mirror_clut``), com o desenho invertido para
+    ficar no lado certo depois que o jogo espelha o quadro."""
+    regions, keys = _hd_regions(ws)
     out = []
-    for clut in cluts:
-        pal_hash = hex16(struct.pack("<16H", *clut))
-        native = [None] + [_c15_rgb(c) for c in clut[1:]]
-        for page in pages:
-            for y0, h in HD_RECTS:
-                if not any(k[0] == page and y0 <= k[2] < y0 + h for k in pm):
-                    continue
-                base = page * 32768 + y0 * 128
-                src = sp.sheet[base:base + h * 128]
-                if len(src) < h * 128:
-                    continue
-                rgba = bytearray(256 * h * 4)
-                for v in range(h):
-                    row = (page * 256 + y0 + v) * 256
-                    for u in range(256):
-                        i = sp.px[row + u]
-                        if not i:
-                            continue
-                        t = pm.get((page, u, y0 + v)) if i in SHADE else None
-                        if t:
-                            side, tx, ty = t
-                            c = kit_color(D[0 if side == "f" else 1][ty][tx], MASK[ty][tx], SHADE[i], colors)
-                        else:
-                            c = native[i]
-                        o = (v * 256 + u) * 4
-                        rgba[o:o + 4] = bytes((*c, 255))
-                name = f"texpage-P4-{hex16(src)}-{pal_hash}-64x256-0-{y0}-256x{h}-P0-15.png"
-                out.append((name, h, bytes(rgba)))
+    for clut, mirrored in [(c, m) for c in cluts for m in (False, True)]:
+        pal_hash = hex16(struct.pack("<16H", *(mirror_clut(clut) if mirrored else clut)))
+        table = []                      # cor RGBA de cada tipo de pixel
+        for k in keys:
+            if isinstance(k, int):      # fora do uniforme: a cor do jogo
+                table.append(bytes((*_c15_rgb(clut[k]), 255)) if k else bytes(4))
+                continue
+            v, tx, ty, shade = k
+            if mirrored:
+                tx = TPL_W - 1 - tx
+            table.append(bytes((*kit_color(D[v][ty][tx], MASK[ty][tx], shade, colors), 255)))
+        for src_hash, y0, h, cells in regions:
+            name = f"texpage-P4-{src_hash}-{pal_hash}-64x256-0-{y0}-256x{h}-P0-15.png"
+            out.append((name, h, b"".join([table[c] for c in cells])))
     return out
+
+
+def _hd_regions(ws: Workspace):
+    """Áreas da folha que viram texturas HD: [(hash da origem, y, altura, tipo de cada
+    pixel)] e a lista de tipos: índice da paleta (0 = transparente) ou, nos pixels de
+    uniforme, (vista, tx, ty, tom). É igual para todos os times, então fica guardada."""
+    an = _analyse(ws)
+    with _LOCK:
+        if "hd" not in _CACHE:
+            sp, pm = an["sp"], an["pagemap"]
+            keys, ids, regions = list(range(16)), {}, []
+            used = {(page, y0) for page, _, v in pm for y0, h in HD_RECTS if y0 <= v < y0 + h}
+            for page in sorted({k[0] for k in pm}):
+                for y0, h in HD_RECTS + ((TOSS_RECT[1:],) if page == TOSS_RECT[0] else ()):
+                    base = page * 32768 + y0 * 128
+                    src = sp.sheet[base:base + h * 128]
+                    if (page, y0) not in used or len(src) < h * 128:
+                        continue
+                    cells = []
+                    for v in range(y0, y0 + h):
+                        row = (page * 256 + v) * 256
+                        for u in range(256):
+                            i = sp.px[row + u]
+                            t = pm.get((page, u, v)) if i in SHADE else None
+                            if t:
+                                k = (0 if t[0] == "f" else 1, t[1], t[2], SHADE[i])
+                                if k not in ids:
+                                    ids[k] = len(keys)
+                                    keys.append(k)
+                                i = ids[k]
+                            cells.append(i)
+                    regions.append((hex16(src), y0, h, cells))
+            _CACHE["hd"] = (regions, keys)
+        return _CACHE["hd"]
 
 
 def hd_dir(game_dir: str, package_id: str) -> str:
@@ -785,9 +1022,36 @@ def hd_dir(game_dir: str, package_id: str) -> str:
     return os.path.join(game_dir, "mods", "texture-packs", GAME_ID, "replacements", "modkit", package_id)
 
 
+MIRROR_LIST = "espelho.pal"      # paletas (32 bytes cada) com estampa neste pacote
+
+
+def write_mirror_list(game_dir: str) -> int:
+    """Junta as paletas de todos os pacotes de estampas em <port>/times/espelho.bin: o
+    plugin iss.times só separa os jogadores espelhados das paletas listadas ali."""
+    import os
+    base = os.path.dirname(hd_dir(game_dir, "x"))
+    pals: list[bytes] = []
+    for n in sorted(os.listdir(base)) if os.path.isdir(base) else []:
+        p = os.path.join(base, n, MIRROR_LIST)
+        if os.path.isfile(p):
+            with open(p, "rb") as f:
+                raw = f.read()
+            pals += [raw[i:i + 32] for i in range(0, len(raw) - 31, 32)]
+    pals = list(dict.fromkeys(pals))[:1024]
+    out = os.path.join(game_dir, "times", "espelho.bin")
+    if not pals:
+        if os.path.isfile(out):
+            os.remove(out)
+        return 0
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with open(out, "wb") as f:
+        f.write(b"ISSESP01" + struct.pack("<I", len(pals)) + b"".join(pals))
+    return len(pals)
+
+
 def write_prints(ws: Workspace, game_dir: str, package_id: str, jobs) -> dict:
     """Grava as estampas no pacote de texturas do port, numa pasta só deste pacote
-    (apagada e refeita a cada vez). ``jobs`` = [(nome do slot, função -> imagens)]."""
+    (apagada e refeita a cada vez). ``jobs`` = [(nome do slot, CLUTs, função -> imagens)]."""
     import os
     import shutil
     from . import png
@@ -795,7 +1059,9 @@ def write_prints(ws: Workspace, game_dir: str, package_id: str, jobs) -> dict:
     if os.path.isdir(root):
         shutil.rmtree(root)
     seen, warnings, slots, n = {}, [], [], 0
-    for slot, make in jobs:
+    pals: list[bytes] = []
+    for slot, cluts, make in jobs:
+        pals += [struct.pack("<16H", *c) for c in cluts]
         for name, h, rgba in make():
             if name in seen:
                 if seen[name] != slot:
@@ -807,6 +1073,10 @@ def write_prints(ws: Workspace, game_dir: str, package_id: str, jobs) -> dict:
                 f.write(png.write_rgba(256, h, rgba))
             n += 1
         slots.append(slot)
+    if n:
+        with open(os.path.join(root, MIRROR_LIST), "wb") as f:
+            f.write(b"".join(pals))
+    write_mirror_list(game_dir)
     return {"files": n, "dir": root, "slots": slots, "warnings": sorted(set(warnings))}
 
 
@@ -816,5 +1086,5 @@ def install_hd(ws: Workspace, mod: str, game_dir: str, package_id: str) -> dict:
     for d in designs(ws, mod).values():
         if "frente" not in d or "team" not in d:
             continue
-        jobs.append((f"{TEAMS[d['team']][1]} — uniforme {d['tipo']}", lambda d=d: hd_images(ws, mod, d)))
+        jobs.append((f"{TEAMS[d['team']][1]} — uniforme {d['tipo']}", design_cluts(ws, mod, d), lambda d=d: hd_images(ws, mod, d)))
     return write_prints(ws, game_dir, package_id, jobs)

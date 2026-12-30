@@ -38,6 +38,10 @@
  * caminho: sao registros "fixos", presos a vaga da propria selecao; ficam no
  * lugar da selecao original e nao sao trocados com SELECT.
  *
+ * Uniformes desenhados no jogador virado para a esquerda: ver "estampa sem
+ * espelho", mais abaixo. Terceira aparencia (pele/cabelo) por time: ver
+ * "aparencia 3". Pele e cabelo proprios de um jogador: ver "aparencia propria".
+ *
  * As imagens originais decodificadas e os times novos vem de
  * <pasta do exe>/times/pack.bin, gravado pelo ModKit a partir do disco do
  * usuario. A escalacao (qual time ocupa qual vaga) fica em times/vagas.txt.
@@ -61,6 +65,7 @@
 #include "func_override.h"
 #include "gpu.h"
 #include "host_osd.h"
+#include "iss_mods.h"
 #include "mod_plugins.h"
 
 #define NAT      36          /* selecoes */
@@ -577,13 +582,16 @@ static void on_atlas(uint32_t src, int x, int y) {
     if (any) (void)psx_mod_host_write_ram(src, buf, ATLAS_BYTES);
 }
 
+static void mirror_vram_written(int x, int y, int w, int h);
+
 /* Observa LoadImage e recusa sempre: a funcao original faz o envio. */
 static int loadimage_seen(CPUState *cpu) {
-    if (!s_on || !s_tables_ok) return 0;
     const uint32_t rect = cpu->gpr[4], src = cpu->gpr[5];
-    if (!in_ram(rect, 8) || (src & 3u)) return 0;
+    if (!in_ram(rect, 8)) return 0;
     const int x = (int16_t)psx_mod_read_half(rect), y = (int16_t)psx_mod_read_half(rect + 2);
     const int w = (int16_t)psx_mod_read_half(rect + 4), h = (int16_t)psx_mod_read_half(rect + 6);
+    mirror_vram_written(x, y, w, h);
+    if (!s_on || !s_tables_ok || (src & 3u)) return 0;
     s_n.calls++;
     if (w == 6 && h == 80 && in_ram(src, FLAG_BYTES)) on_flag(src, x, y);
     else if (w == 96 && h == 3 && in_ram(src, STRIP_BYTES)) on_strip(src, x, y);
@@ -609,6 +617,477 @@ static void vram_upload(int x, int y, int w, int h, const uint8_t *bytes) {
         gpu_write_gp0(v);
     }
     if (words >= 16u) gpu_write_gp1(0x04000002u);
+}
+
+/* ---- estampa sem espelho --------------------------------------------------------
+ * O jogo so tem quadros de jogador virado para a direita: para a esquerda ele
+ * espelha as pecas (bit 23 de +0x14 do objeto). As estampas do ModKit sao texturas
+ * HD identificadas pela paleta, entao uma faixa diagonal ou uma manga de outra cor
+ * trocava de lado. O ModKit grava tambem a textura com o desenho invertido, para uma
+ * paleta quase igual (indice 14 com o bit mais baixo do vermelho trocado). Aqui a linha
+ * de cores de cada time (y = 488/489) ganha uma copia com essa paleta em linhas livres
+ * da VRAM, e a cada montagem o objeto passa a apontar para a linha normal ou para a
+ * copia. O jogo so escreve +0x0E ao criar o objeto e so o le ao montar as pecas.
+ * Alguns quadros (os de frente e de costas aos pares) ja tem todas as pecas do corpo
+ * viradas nos dados; neles vale o contrario.
+ * So mexe nas paletas listadas em times/espelho.bin (gravado pelo ModKit). */
+#define FN_FRAME_BUILD 0x8001A540u   /* montador das pecas; a0 = objeto */
+#define KIT_ROW        488           /* time A; o B fica na linha seguinte */
+#define MIRROR_ROW     494
+#define ROW_COLORS     256
+#define OBJ_FRAME      0x04u
+#define OBJ_CLUT_Y     0x0Eu
+#define OBJ_FLAGS      0x14u
+#define OBJ_MIRROR     0x00800000u
+#define MIRROR_IDX     14
+#define MAX_MIRROR     1024
+
+static uint8_t (*s_mir_pal)[32];
+static int      s_nmir;
+static int      s_mir_on;            /* pacote ativo e lista carregada */
+static int      s_mir_dirty[2];      /* reler a linha do time na VRAM */
+static int      s_mir_use[2];        /* a copia desta linha esta pronta */
+static uint16_t s_mir_row[2][ROW_COLORS];   /* ultima copia enviada */
+static struct { uint32_t objects, uploads, refused; } s_mir_n;
+
+/* ---- aparencia 3 -----------------------------------------------------------------
+ * O jogo tem duas aparencias (pele/cabelo) por time: o bit 0x10 do 7o byte do jogador
+ * vira +0x0C do objeto (x da paleta) = 0 ou 16, mais 48 com o uniforme 2. As colunas 2
+ * e 10 (uniforme 1) e 5 e 13 (uniforme 2) da linha de cores sao enchimento (0x8000) em
+ * quase todos os times: e onde x = 32 ou 80 cairia. O ModKit grava ali a aparencia 3 e
+ * marca o jogador com o bit 0x20, que o jogo ignora (sem o plugin ele usa a 1a).
+ * O goleiro fica de fora: o corpo dele usa a coluna 14 e sairia da linha. */
+#define MATCH_STAT_PTRS 0x8011A57Cu  /* u32[2]: atributos dos times da partida, 10 bytes por jogador */
+#define MATCH_STAT_SIZE 10u
+#define OBJ_CLUT_X      0x0Cu
+#define OBJ_SHIRT       0x82u        /* byte baixo: camisa - 1 */
+#define OBJ_ROLE        0x94u        /* 0 = goleiro */
+#define LOOK3_BIT       0x20u
+#define LOOK3_X         32
+#define KIT2_X          48
+#define CLUT_FILL       0x8000u
+
+static int      s_look_ok[2][2];     /* [time][uniforme]: a linha na VRAM tem a aparencia 3 */
+static uint32_t s_look_n;
+
+/* ---- aparencia propria ------------------------------------------------------------
+ * Um jogador pode ter pele e cabelo so dele (times/jogadores.bin, gravado pelo ModKit).
+ * A paleta dele e montada aqui, a partir da do uniforme na linha do time, e posta em
+ * linhas livres da VRAM: cada linha tem 8 vagas, a cabeca na coluna c e o corpo na c+8,
+ * a mesma distancia que o montador usa. As vagas sao achadas pelo conteudo, entao
+ * jogadores iguais dividem uma, e a que ficou mais tempo sem uso e a primeira a sair.
+ * O goleiro usa so a coluna 14: a paleta dele vai nas duas colunas da vaga e +0x0C e
+ * calculado para c + 14 dar a volta e cair em c.
+ * O time e reconhecido por uma assinatura na coluna 6 da linha de cores (enchimento que
+ * o jogo nao usa). O montador ignora os 4 bits baixos de +0x0C: ali fica anotado de que
+ * time e uniforme o objeto e, para voltar ao normal ate depois de um savestate.
+ * Uma linha so e usada se estiver vazia ou com vagas feitas aqui; com outra coisa nela,
+ * ou sem vaga, o jogador aparece com a aparencia 1, 2 ou 3 marcada nele. */
+#define OWN_SIG_COL    6
+#define OWN_SIG0       0x4A4Fu
+#define OWN_SIG1       0x474Fu
+#define OWN_REC        14u           /* camisa - 1, tem?, 6 cores */
+#define MAX_OWN        256u
+#define POOL_ROWS      4
+#define POOL_COLS      8
+#define POOL_KEEP      4u            /* vblanks em que uma vaga usada nao pode sair */
+#define TAG_OWN        8u            /* bits baixos de +0x0C: 8 | uniforme 2 << 2 | time */
+#define GK_COL         14
+
+typedef struct { uint32_t key; uint8_t pl[PLAYERS][OWN_REC]; } OwnTeam;
+typedef struct { uint16_t pal[32]; uint32_t used; int full; } PoolSlot;
+enum { POOL_DIRTY, POOL_OK, POOL_BUSY };
+
+static const int s_pool_y[POOL_ROWS] = { 493, 491, 492, 496 };
+static OwnTeam  *s_own;
+static uint32_t  s_nown;
+static uint16_t  s_src[2][ROW_COLORS];    /* linha de cores de cada time, como esta na VRAM */
+static int       s_src_own[2] = { -1, -1 };
+static int       s_src_mir[2][2];         /* o uniforme tem estampa (lista de espelho.bin) */
+static PoolSlot  s_pool[POOL_ROWS][POOL_COLS];
+static int       s_pool_st[POOL_ROWS];
+static struct { uint32_t objects, uploads, full; } s_own_n;
+
+static void own_load(void) {
+    char path[1200], magic[8];
+    uint32_t n = 0;
+    free(s_own);
+    s_own = NULL;
+    s_nown = 0;
+    s_src_own[0] = s_src_own[1] = -1;
+    memset(s_pool, 0, sizeof s_pool);
+    memset(s_pool_st, 0, sizeof s_pool_st);
+    memset(&s_own_n, 0, sizeof s_own_n);
+    snprintf(path, sizeof path, "%s/times/jogadores.bin", s_dir);
+    FILE *f = fopen(path, "rb");
+    if (!f) return;
+    if (rd(f, magic, 8) && memcmp(magic, "ISSJOG01", 8) == 0 && rd(f, &n, 4) && n && n <= MAX_OWN &&
+        (s_own = malloc(n * sizeof *s_own)) != NULL) {
+        uint32_t i = 0;
+        while (i < n && rd(f, &s_own[i].key, 4) && rd(f, s_own[i].pl, sizeof s_own[i].pl)) i++;
+        s_nown = i;
+    }
+    fclose(f);
+}
+
+static void own_row_read(int k, const uint16_t *row) {
+    const uint16_t *sig = &row[OWN_SIG_COL * 16 + 1];
+    memcpy(s_src[k], row, sizeof s_src[k]);
+    s_src_own[k] = -1;
+    if (sig[0] == OWN_SIG0 && sig[1] == OWN_SIG1) {
+        const uint32_t key = sig[2] | ((uint32_t)sig[3] << 16);
+        for (uint32_t i = 0; i < s_nown; i++)
+            if (s_own[i].key == key) { s_src_own[k] = (int)i; break; }
+    }
+    for (int u = 0; u < 2; u++) {
+        s_src_mir[k][u] = 0;
+        for (int i = 0; s_mir_on && i < s_nmir && !s_src_mir[k][u]; i++)
+            s_src_mir[k][u] = memcmp(&row[(8 + 3 * u) * 16], s_mir_pal[i], 32) == 0;
+    }
+}
+
+/* As 6 cores do jogador com esta camisa (- 1), ou NULL se ele usa uma aparencia do time. */
+static const uint8_t *own_colors(uint8_t shirt, int k) {
+    if (s_src_own[k] < 0) return NULL;
+    for (int i = 0; i < PLAYERS; i++) {
+        const uint8_t *p = s_own[s_src_own[k]].pl[i];
+        if (p[0] == shirt) return p[1] ? p + 2 : NULL;
+    }
+    return NULL;
+}
+
+static void pool_vram_written(int x, int y, int w, int h) {
+    if (x >= ROW_COLORS || x + w <= 0) return;
+    for (int r = 0; r < POOL_ROWS; r++)
+        if (s_pool_y[r] >= y && s_pool_y[r] < y + h) s_pool_st[r] = POOL_DIRTY;
+}
+
+/* Le a linha: cada vaga tem de estar vazia ou ter o formato gravado aqui (transparente
+ * no indice 0 e o mesmo cabelo e pele nas duas colunas). Vale tambem para as vagas que
+ * voltaram com um savestate. */
+static void pool_check(int r) {
+    uint16_t row[ROW_COLORS];
+    for (int i = 0; i < ROW_COLORS; i++) row[i] = gpu_vram_peek(i, s_pool_y[r]);
+    s_pool_st[r] = POOL_OK;
+    for (int c = 0; c < POOL_COLS; c++) {
+        PoolSlot *p = &s_pool[r][c];
+        uint16_t pal[32];
+        int zero = 1;
+        memcpy(pal, &row[c * 16], 32);
+        memcpy(pal + 16, &row[(c + 8) * 16], 32);
+        for (int i = 0; i < 32; i++) if (pal[i]) zero = 0;
+        if (!zero && (pal[0] || pal[16] || !pal[1] || memcmp(pal + 1, pal + 17, 10) != 0)) {
+            s_pool_st[r] = POOL_BUSY;
+            return;
+        }
+        if (zero || !p->full || memcmp(p->pal, pal, sizeof pal) != 0) p->used = s_vb - POOL_KEEP;
+        p->full = !zero;
+        memcpy(p->pal, pal, sizeof pal);
+    }
+}
+
+/* Vaga com esta paleta (linha * 8 + coluna), criada se preciso; -1 = nao ha lugar. */
+static int pool_get(const uint16_t *pal) {
+    int best = -1;
+    uint32_t best_age = 0;
+    for (int r = 0; r < POOL_ROWS; r++) {
+        if (s_pool_st[r] == POOL_DIRTY) pool_check(r);
+        if (s_pool_st[r] != POOL_OK) continue;
+        for (int c = 0; c < POOL_COLS; c++) {
+            PoolSlot *p = &s_pool[r][c];
+            if (p->full && memcmp(p->pal, pal, sizeof p->pal) == 0) { p->used = s_vb; return r * POOL_COLS + c; }
+            const uint32_t age = p->full ? s_vb - p->used : 0xFFFFFFFFu;
+            if (age >= POOL_KEEP && age > best_age) { best = r * POOL_COLS + c; best_age = age; }
+        }
+    }
+    if (best < 0) { s_own_n.full++; return -1; }
+    const int r = best / POOL_COLS, c = best % POOL_COLS;
+    PoolSlot *p = &s_pool[r][c];
+    memcpy(p->pal, pal, sizeof p->pal);
+    p->full = 1;
+    p->used = s_vb;
+    vram_upload(c * 16, s_pool_y[r], 16, 1, (const uint8_t *)pal);
+    vram_upload((c + 8) * 16, s_pool_y[r], 16, 1, (const uint8_t *)(pal + 16));
+    s_own_n.uploads++;
+    return best;
+}
+
+/* Poe o objeto na vaga com a paleta do jogador. cols = colunas que o quadro usa. */
+static int own_apply(uint32_t obj, int k, int kit2, uint32_t cols, int turned) {
+    const int gk = cols == (1u << GK_COL);
+    if (!gk && (!cols || (cols & ~0x101u))) return 0;
+    const uint8_t *own = own_colors(psx_mod_read_byte(obj + OBJ_SHIRT), k);
+    if (!own) return 0;
+    uint16_t pal[32], look[6];
+    memcpy(look, own, sizeof look);
+    if (gk) {                                /* cabelo + 4 tons; o indice 6 ja e o uniforme */
+        memcpy(pal, &s_src[k][GK_COL * 16], 32);
+        pal[1] = look[0];
+        memcpy(pal + 2, look + 2, 8);
+        memcpy(pal + 16, pal, 32);
+    } else {
+        memcpy(pal, &s_src[k][(kit2 ? 3 : 0) * 16], 32);
+        memcpy(pal + 16, &s_src[k][(kit2 ? 11 : 8) * 16], 32);
+        memcpy(pal + 1, look, 12);
+        memcpy(pal + 17, look, 12);
+        if (turned && s_src_mir[k][kit2]) {
+            pal[16 + MIRROR_IDX] ^= 1u;
+            if (!pal[16 + MIRROR_IDX]) pal[16 + MIRROR_IDX] = 0x8000u;
+        }
+    }
+    const int slot = pool_get(pal);
+    if (slot < 0) return 0;
+    const int col = slot % POOL_COLS;
+    const int x = (gk ? ((col - GK_COL) & 63) : col) * 16;
+    psx_mod_write_half(obj + OBJ_CLUT_X, (uint16_t)(x | (int)TAG_OWN | (kit2 << 2) | k));
+    psx_mod_write_half(obj + OBJ_CLUT_Y, (uint16_t)s_pool_y[slot / POOL_COLS]);
+    s_own_n.objects++;
+    return 1;
+}
+
+static void mirror_load(void) {
+    char path[1200], magic[8];
+    uint32_t n = 0;
+    free(s_mir_pal);
+    s_mir_pal = NULL;
+    s_nmir = s_mir_on = 0;
+    s_mir_dirty[0] = s_mir_dirty[1] = 1;
+    s_mir_use[0] = s_mir_use[1] = 0;
+    memset(s_mir_row, 0, sizeof s_mir_row);
+    memset(&s_mir_n, 0, sizeof s_mir_n);
+    snprintf(path, sizeof path, "%s/times/espelho.bin", s_dir);
+    FILE *f = fopen(path, "rb");
+    if (!f) return;
+    if (rd(f, magic, 8) && memcmp(magic, "ISSESP01", 8) == 0 && rd(f, &n, 4) && n && n <= MAX_MIRROR &&
+        (s_mir_pal = malloc((size_t)n * 32u)) != NULL && rd(f, s_mir_pal, (size_t)n * 32u))
+        s_nmir = (int)n;
+    fclose(f);
+    s_mir_on = s_nmir > 0;
+}
+
+/* Uma imagem vai para a VRAM: se passa pelas linhas dos times ou pelas copias,
+ * elas sao conferidas de novo antes do proximo uso. */
+static void mirror_vram_written(int x, int y, int w, int h) {
+    pool_vram_written(x, y, w, h);
+    if (x >= ROW_COLORS || x + w <= 0) return;
+    for (int k = 0; k < 2; k++)
+        if ((KIT_ROW + k >= y && KIT_ROW + k < y + h) || (MIRROR_ROW + k >= y && MIRROR_ROW + k < y + h))
+            s_mir_dirty[k] = 1;
+}
+
+static void mirror_refresh(int k) {
+    uint16_t row[ROW_COLORS];
+    int found = 0, zero = 1, ours = 1, same = 1;
+    s_mir_dirty[k] = s_mir_use[k] = 0;
+    for (int i = 0; i < ROW_COLORS; i++) row[i] = gpu_vram_peek(i, KIT_ROW + k);
+    for (int u = 0; u < 2; u++) {            /* cabelo na cabeca e no corpo */
+        const int x = LOOK3_X + u * KIT2_X + 1;
+        s_look_ok[k][u] = row[x] != CLUT_FILL && row[x + 128] != CLUT_FILL;
+    }
+    own_row_read(k, row);
+    memset(s_pool_st, 0, sizeof s_pool_st);
+    if (!s_mir_on) return;
+    for (int c = 0; c < 16; c++)
+        for (int i = 0; i < s_nmir; i++)
+            if (memcmp(&row[c * 16], s_mir_pal[i], 32) == 0) {
+                uint16_t *v = &row[c * 16 + MIRROR_IDX];
+                *v ^= 1u;
+                if (!*v) *v = 0x8000u;       /* 0 seria transparente */
+                found = 1;
+                break;
+            }
+    if (!found) return;
+    /* A area so e usada se estiver vazia ou com uma copia feita aqui. */
+    for (int i = 0; i < ROW_COLORS; i++) {
+        const uint16_t v = gpu_vram_peek(i, MIRROR_ROW + k);
+        if (v) zero = 0;
+        if (v != s_mir_row[k][i]) ours = 0;
+        if (v != row[i]) same = 0;
+    }
+    if (!zero && !ours && !same) { s_mir_n.refused++; return; }
+    if (!same) { vram_upload(0, MIRROR_ROW + k, ROW_COLORS, 1, (const uint8_t *)row); s_mir_n.uploads++; }
+    memcpy(s_mir_row[k], row, sizeof row);
+    s_mir_use[k] = 1;
+}
+
+/* Colunas da paleta que as pecas do quadro usam (um bit cada). *turned = as pecas do
+ * corpo (coluna 8) ja vem viradas nos dados do quadro. */
+static uint32_t frame_scan(uint32_t fr, int *turned) {
+    int body = 0, flipped = 0;
+    uint32_t hi = 0, cols = 0;
+    *turned = 0;
+    if (!in_ram(fr, 1u + 24u * 5u)) return 0;
+    const int n = psx_mod_read_byte(fr++);
+    if (n > 24) return 0;
+    for (int i = 0; i < n; i++) {
+        const uint8_t f = psx_mod_read_byte(fr);
+        if (!(f & 0x20u)) hi = psx_mod_read_byte(fr + 4u);
+        fr += (f & 0x20u) ? 4u : 5u;
+        cols |= 1u << (f & 15u);
+        if ((f & 15u) != 8u || hi >= 0x60u) continue;
+        body++;
+        if (f & 0x80u) flipped++;
+    }
+    *turned = flipped * 2 > body;
+    return cols;
+}
+
+/* 7o byte (aparencia) do jogador com esta camisa (- 1), achado pelo numero da camisa nos
+ * atributos da partida (que acompanham as substituicoes); -1 = nao achou. */
+static int player_look(uint8_t shirt, int k) {
+    const uint32_t rec = psx_mod_read_word(MATCH_STAT_PTRS + 4u * k);
+    if (!in_ram(rec, MATCH_STAT_SIZE * PLAYERS)) return -1;
+    for (uint32_t i = 0; i < PLAYERS; i++)
+        if (psx_mod_read_byte(rec + MATCH_STAT_SIZE * i + 5u) == shirt)
+            return psx_mod_read_byte(rec + MATCH_STAT_SIZE * i + 6u);
+    return -1;
+}
+
+static void look_apply(uint32_t obj, int k, int kit2, int x) {
+    const int look = player_look(psx_mod_read_byte(obj + OBJ_SHIRT), k);
+    int want = kit2 ? KIT2_X : 0;
+    if (look >= 0) want += look & 0x10;
+    else if (!(x & 15)) return;              /* fica como o jogo deixou */
+    if (look >= 0 && (look & LOOK3_BIT) && s_look_ok[k][kit2] && psx_mod_read_half(obj + OBJ_ROLE)) {
+        want = LOOK3_X + (kit2 ? KIT2_X : 0);
+        s_look_n++;
+    }
+    if (want != x) psx_mod_write_half(obj + OBJ_CLUT_X, (uint16_t)want);
+}
+
+/* ---- cobrador de penalti ----------------------------------------------------------
+ * Na disputa o cobrador e outro desenho, maior, com uma paleta por peca nas linhas
+ * 240..243 (2 x time + uniforme), prontas no disco para as selecoes originais. Quando o
+ * time tem outras cores ou estampa, as pecas afetadas sao refeitas aqui a partir da linha
+ * de cores do time: cada indice e uma mistura, em 1/64, dos tons da peca. As tabelas da
+ * camisa, do calcao e do meiao tem de ser iguais as de modkit/issmodkit/cobrador.py: as
+ * estampas (texturas HD) sao achadas pela paleta que sai daqui. */
+#define PK_ROW        240
+#define PK_X          256
+#define PK_SHIRT_NO   0x8017F440u          /* u16: numero da camisa do cobrador */
+enum { PK_NUMBER = 2, PK_SKIN = 6, PK_SHIRT = 8, PK_SHORTS = 10, PK_SOCKS = 12, PK_HEAD = 14 };
+
+typedef uint8_t Mix3[3];
+static const Mix3 PK_SHIRT_W[15] = {
+    {40,0,0},{46,0,0},{52,0,0},{58,0,0},{64,0,0},{43,21,0},{21,43,0},{0,64,0},{0,43,21},{0,21,43},{0,0,64},
+    {44,0,0},{54,0,0},{64,0,0},{0,64,0} };           /* 12-15: gola e punhos (calcao) */
+static const Mix3 PK_SHORTS_W[15] = {
+    {26,0,0},{32,0,0},{44,0,0},{54,0,0},{64,0,0},{51,13,0},{38,26,0},{26,38,0},{13,51,0},{0,64,0},
+    {0,51,13},{0,38,26},{0,26,38},{0,13,51},{0,0,64} };
+static const Mix3 PK_SOCKS_W[15] = {
+    {40,0,0},{46,0,0},{52,0,0},{58,0,0},{64,0,0},{48,0,16},{32,0,32},{16,0,48},{0,0,64},{0,0,64},
+    {54,0,0},{64,0,0},{0,64,0},{0,32,32},{0,0,64} }; /* 11-15: faixa (camisa) */
+/* Pele: do tom t para o t + 1 (0..4), com w/64 do segundo; os dois primeiros, mais escuros. */
+static const uint8_t PK_SKIN_W[15][2] = {
+    {0,0},{0,0},{0,0},{0,21},{0,43},{1,0},{1,21},{1,43},{2,0},{2,21},{2,43},{3,0},{3,21},{3,43},{4,0} };
+static uint32_t s_pk_n;
+
+static uint16_t mix(const uint16_t *tone, const uint8_t *w, int n, int lift) {
+    uint32_t out = 0;
+    for (int sh = 0; sh < 15; sh += 5) {
+        int v = 32;
+        for (int i = 0; i < n; i++) v += w[i] * ((tone[i] >> sh) & 31);
+        v = (v >> 6) + lift;
+        out |= (uint32_t)(v > 31 ? 31 : v) << sh;
+    }
+    return out ? (uint16_t)out : 0x8000u;            /* 0 seria transparente */
+}
+
+static void pk_put(int x, int y, const uint16_t *pal) {
+    for (int i = 0; i < 16; i++)
+        if (gpu_vram_peek(x + i, y) != pal[i]) {
+            vram_upload(x, y, 16, 1, (const uint8_t *)pal);
+            s_pk_n++;
+            return;
+        }
+}
+
+static void pk_taker(int x, int y) {
+    const int k = (y - PK_ROW) >> 1, kit2 = (y - PK_ROW) & 1, look = (x - PK_X) / 16;
+    const uint32_t slot = psx_mod_read_half(k ? MATCH_TEAM_B : MATCH_TEAM_A);
+    const uint8_t shirt = (uint8_t)(psx_mod_read_half(PK_SHIRT_NO) - 1u);
+    uint16_t base[ROW_COLORS], pal[16];
+    if (slot >= SLOTS) return;
+    if (s_mir_dirty[k]) mirror_refresh(k);
+    memcpy(base, s_orig->kit[slot], sizeof base);
+    const uint16_t *row = s_src[k], *kit = &row[(8 + 3 * kit2) * 16];
+    pal[0] = 0;
+    if (s_src_mir[k][kit2] || memcmp(kit + 7, &base[(8 + 3 * kit2) * 16 + 7], 16) != 0) {
+        const uint16_t socks[3] = { kit[13], kit[13], kit[14] };
+        for (int i = 0; i < 15; i++) pal[i + 1] = mix(i < 11 ? kit + 7 : kit + 10, PK_SHIRT_W[i], 3, 0);
+        pk_put(x + PK_SHIRT * 16, y, pal);
+        for (int i = 0; i < 15; i++) pal[i + 1] = mix(kit + 10, PK_SHORTS_W[i], 3, 0);
+        pk_put(x + PK_SHORTS * 16, y, pal);
+        for (int i = 0; i < 15; i++) pal[i + 1] = mix(i < 10 ? socks : kit + 7, PK_SOCKS_W[i], 3, 0);
+        pk_put(x + PK_SOCKS * 16, y, pal);
+    }
+    const int num = 3 * kit2 * 16 + 12;
+    if (row[num] != base[num]) {
+        for (int i = 0; i < 15; i++) {
+            const uint8_t w = (uint8_t)(15 + 3 * i);
+            pal[i + 1] = mix(&row[num], &w, 1, 2);
+        }
+        pk_put(x + PK_NUMBER * 16, y, pal);
+    }
+    /* pele e cabelo: do jogador, da aparencia 3 ou da aparencia do time */
+    const uint8_t *own = own_colors(shirt, k);
+    const int bits = player_look(shirt, k);
+    const int third = bits >= 0 && (bits & (int)LOOK3_BIT) && s_look_ok[k][kit2];
+    const int src = (8 + 3 * kit2 + (third ? 2 : look)) * 16 + 1;
+    uint16_t c[6];
+    memcpy(c, &row[src], sizeof c);
+    if (own) memcpy(c, own, sizeof c);
+    const int several = s_occ[slot] >= 0 && (s_src_own[k] >= 0 || s_look_ok[k][kit2]);
+    if (!own && !third && !several && memcmp(c, &base[src], sizeof c) == 0) return;
+    for (int i = 0; i < 15; i++) {
+        const int t = PK_SKIN_W[i][0], b = PK_SKIN_W[i][1];
+        const uint8_t w[2] = { (uint8_t)(i == 0 ? 40 : i == 1 ? 51 : 64 - b), (uint8_t)b };
+        pal[i + 1] = mix(&c[1 + t], w, b ? 2 : 1, 0);
+    }
+    pk_put(x + PK_SKIN * 16, y, pal);
+    const int dark = (c[0] & 31) < 10 && (c[0] >> 5 & 31) < 10 && (c[0] >> 10 & 31) < 10;
+    for (int i = 0; i < 16; i++) pal[i] = gpu_vram_peek(x + PK_HEAD * 16 + i, y);
+    for (int i = 0; i < 6; i++) {                    /* 7-12: cabelo; o resto e chuteira e sombra */
+        const uint8_t w = (uint8_t)(32 + 6 * i);
+        pal[7 + i] = mix(c, &w, 1, dark ? i + 1 : 0);
+    }
+    pk_put(x + PK_HEAD * 16, y, pal);
+}
+
+/* Roda antes do montador e recusa sempre: a funcao original monta as pecas. */
+static int frame_build(CPUState *cpu) {
+    if (!s_on) return 0;
+    const uint32_t obj = cpu->gpr[4];
+    if (!in_ram(obj, 0x118u)) return 0;
+    const int x = (int)psx_mod_read_half(obj + OBJ_CLUT_X), y = (int)psx_mod_read_half(obj + OBJ_CLUT_Y);
+    if (y >= PK_ROW && y < PK_ROW + 4 && (x == PK_X || x == PK_X + 16)) {
+        /* o numero da camisa usa a mesma linha; ele nao tem as pecas do corpo */
+        int t;
+        if (frame_scan(psx_mod_read_word(obj + OBJ_FRAME), &t) != (1u << PK_NUMBER)) pk_taker(x, y);
+        return 0;
+    }
+    int k = y - KIT_ROW, kit2 = x >= KIT2_X, known = !(x & 15) && x <= KIT2_X + LOOK3_X, flipped;
+    if (k < 0 || k > 1) k = y - MIRROR_ROW;
+    if (k < 0 || k > 1) {                    /* numa vaga: time e uniforme anotados em x */
+        int r = 0;
+        while (r < POOL_ROWS && s_pool_y[r] != y) r++;
+        if (r == POOL_ROWS || !(x & (int)TAG_OWN)) return 0;
+        k = x & 1;
+        kit2 = (x >> 2) & 1;
+        known = 1;
+    }
+    if (s_mir_dirty[k]) mirror_refresh(k);
+    const uint32_t cols = frame_scan(psx_mod_read_word(obj + OBJ_FRAME), &flipped);
+    const int turned = ((psx_mod_read_word(obj + OBJ_FLAGS) & OBJ_MIRROR) != 0) != flipped;
+    /* cara ou coroa: os capitaes nao tem o numero da camisa no objeto */
+    if (known && iss_scene_kind() != ISS_SCENE_TOSS) {
+        if (own_apply(obj, k, kit2, cols, turned)) return 0;
+        look_apply(obj, k, kit2, x);
+    }
+    int want = KIT_ROW + k;
+    if (s_mir_use[k] && turned) { want = MIRROR_ROW + k; s_mir_n.objects++; }
+    if (want != y) psx_mod_write_half(obj + OBJ_CLUT_Y, (uint16_t)want);
+    return 0;
 }
 
 /* Lugares fixos da tela de escolha (os mesmos em todos os modos): deposito das
@@ -770,18 +1249,23 @@ static void times_activate(void) {
     s_trim_ok = 0;
     memset(s_refresh, 0, sizeof s_refresh);
     memset(&s_n, 0, sizeof s_n);
-    if (!exe_dir(s_dir, sizeof s_dir) || !pack_load()) return;
+    s_mir_on = 0;
+    if (!exe_dir(s_dir, sizeof s_dir)) return;
+    mirror_load();
+    own_load();
+    if (!pack_load()) return;
     slots_load();
     if (!s_banner_mem) s_banner_mem = psx_mod_alloc_guest_memory(MAX_TEAMS * BANNER_DEF_BYTES, 4);
     s_on = 1;
 }
 
-static void times_reset(void) { s_on = 0; }
+static void times_reset(void) { s_on = 0; s_mir_on = 0; }
 
 /* Savestate: RAM e VRAM voltam como estavam quando o estado foi salvo, com a
  * escalacao daquele momento. No proximo vblank a escalacao e lida de volta da
  * RAM (adopt_from_ram), para o mod continuar de acordo com o que esta na tela. */
 static void times_restored(void) {
+    s_mir_dirty[0] = s_mir_dirty[1] = 1;
     if (!s_on) return;
     memset(s_refresh, 0, sizeof s_refresh);
     s_pad_prev = 0xFFFF;
@@ -800,6 +1284,14 @@ static int iss_times_cmd(const char *args, char *reply, int cap) {
                      s_n.kit, s_n.clut, s_n.atlas, s_n.ambiguous, s_n.refresh, s_n.skipped, s_n.rebuilt);
     for (int i = 0; s_on && i < SLOTS && o < cap - 40; i++)
         if (s_occ[i] >= 0) o += snprintf(reply + o, (size_t)(cap - o), "%d:%s,", i, s_team[s_occ[i]].id);
+    o += snprintf(reply + o, (size_t)(cap - o), " mirror=%d pal=%d use=%d%d obj=%u up=%u ref=%u", s_mir_on, s_nmir,
+                  s_mir_use[0], s_mir_use[1], s_mir_n.objects, s_mir_n.uploads, s_mir_n.refused);
+    o += snprintf(reply + o, (size_t)(cap - o), " look3=%d%d%d%d n=%u", s_look_ok[0][0], s_look_ok[0][1],
+                  s_look_ok[1][0], s_look_ok[1][1], s_look_n);
+    int busy = 0;
+    for (int r = 0; r < POOL_ROWS; r++) busy = busy * 10 + s_pool_st[r];
+    o += snprintf(reply + o, (size_t)(cap - o), " own=%u src=%d,%d pool=%04d obj=%u up=%u full=%u", s_nown,
+                  s_src_own[0], s_src_own[1], busy, s_own_n.objects, s_own_n.uploads, s_own_n.full);
     if (args && strcmp(args, "ring") == 0) {
         o += snprintf(reply + o, (size_t)(cap - o), " ring=");
         for (unsigned i = 0; i < 32 && o < cap - 32; i++) {
@@ -818,10 +1310,12 @@ PSX_MOD_CONSTRUCTOR(iss_register_times) {
     (void)psx_mod_register_vblank_plugin("iss.times", times_vblank);
     (void)psx_mod_register_savestate_plugin("iss.times", times_restored);
     (void)psx_mod_register_command("iss.times", iss_times_cmd);
-    /* Guardas: as primeiras instrucoes de cada funcao no SLES_005.11. As duas
-     * so sao observadas (recusam sempre): credito 0, o original cobra o tempo. */
+    /* Guardas: as primeiras instrucoes de cada funcao no SLES_005.11. Todas
+     * recusam sempre: credito 0, o original cobra o tempo. */
     static const uint32_t kLoadImage[4] = { 0x27BDFFE0u, 0xAFB00010u, 0x00808021u, 0xAFB10014u };
     static const uint32_t kPanel[4]     = { 0x27BDFFE0u, 0x00807021u, 0x00005821u, 0x00003021u };
     (void)func_override_add_guarded("iss.times:loadimage", FN_LOADIMAGE, loadimage_seen, kLoadImage, 4, 0);
+    static const uint32_t kBuild[4]     = { 0x27BDFF78u, 0xAFB00068u, 0x00808021u, 0xAFBF0084u };
+    (void)func_override_add_guarded("iss.times:montador", FN_FRAME_BUILD, frame_build, kBuild, 4, 0);
     (void)func_override_add_guarded("iss.times:painel", FN_TEAM_PANEL, panel_seen, kPanel, 4, 0);
 }

@@ -33,6 +33,8 @@ from .workspace import EXE_HEADER, EXE_LOAD, EXE_NAME, Workspace
 # Pontos em "quadradinhos" da figura de referência: altura do gol = 16.
 # Cada perfil vai do alto do poste (0,16) até o chão no fundo (D,0).
 # ("L", x, y) = reta até o ponto; ("C", c1, c2, p) = curva cúbica.
+# "fundo": o gol de cima também mostra o fundo da rede. Só nos perfis de borda côncava:
+# neles o fundo aparece por baixo do travessão, e sem ele o gol parece aberto atrás.
 
 H_CELLS = 16.0
 
@@ -51,9 +53,9 @@ PROFILES = {
     "1934": {"nome": "Copas de 1934, 38 e 54", "ano": "1934/38/54",
              "segs": _poly(("L", 5.0, 16), ("L", 13, 0))},
     "1950": {"nome": "Copa de 1950", "ano": "1950",
-             "segs": _poly(("L", 3.0, 16), ("C", (4.0, 7.0), (9.0, 0.4), (20.0, 0)))},
+             "segs": _poly(("L", 3.0, 16), ("C", (4.0, 7.0), (9.0, 0.4), (20.0, 0))), "fundo": True},
     "1958": {"nome": "Copas de 1958 e 66", "ano": "1958/66",
-             "segs": _poly(("L", 5.0, 16), ("C", (5.6, 8.0), (8.0, 1.0), (13.0, 0)))},
+             "segs": _poly(("L", 5.0, 16), ("C", (5.6, 8.0), (8.0, 1.0), (13.0, 0))), "fundo": True},
     "1962": {"nome": "Copa de 1962", "ano": "1962",
              "segs": _poly(("L", 5.5, 16), ("C", (8.6, 16), (10.0, 13.0), (10.0, 9.5)), ("L", 10.0, 3.0),
                            ("C", (10.0, 1.0), (10.8, 0.2), (12.0, 0)))},
@@ -64,7 +66,7 @@ PROFILES = {
     "1978": {"nome": "Copa de 1978", "ano": "1978",
              "segs": _poly(("L", 3.2, 16), ("L", 10.0, 0))},
     "1982": {"nome": "Copa de 1982", "ano": "1982",
-             "segs": _poly(("L", 3.2, 16), ("C", (3.8, 8.0), (6.0, 1.0), (10.0, 0)))},
+             "segs": _poly(("L", 3.2, 16), ("C", (3.8, 8.0), (6.0, 1.0), (10.0, 0))), "fundo": True},
     "1986": {"nome": "Copa de 1986", "ano": "1986",
              "segs": _poly(("L", 16.0, 16), ("L", 16.0, 0))},
     "1994": {"nome": "Copa de 1994", "ano": "1994",
@@ -157,6 +159,8 @@ def _inside(poly, x, y):
 # Índices da paleta original (SLES_005.11 +0x1656A4): 8 o mais claro,
 # 9 c d e f escurecendo; 1/6 bem escuros.
 NET_NEAR, NET_KNOT, NET_SURF, NET_FAR, NET_FAR_KNOT = 0xC, 0x8, 0xC, 0xE, 0xD
+BACK_UP, BACK_LOW = 0xD, 0xE  # fundo do gol A: até a dobra da curva, e da dobra ao chão
+BACK_GAP, BACK_W = 6, 8       # malha do fundo do gol A: entre fios na tela, ao longo da largura
 TUBE = (0xE, 0x8, 0xD)        # borda, centro, outra borda (3 px)
 THIN = (0xD, 0xC)
 THIN_FAR = (0xE, 0xD)
@@ -279,7 +283,8 @@ def render(key: str, view: str, bulge=None) -> dict:
         cv.tube([P(0, 0, 0), P(0, GOAL_H, 0)], (0xE, 0xC, 0xD))  # poste do fundo
         return cv.px
 
-    # 2. superfície varrida (teto + fundo). No gol A só o teto, como no jogo
+    # 2. superfície varrida (teto + fundo). No gol A só o teto (e, nos perfis com
+    # "fundo", a malha própria logo abaixo), como no jogo
     # original: nessa vista a câmera olha o fundo de cima para baixo a ~45°, e um
     # fundo inclinado perto disso (1930, 1934...) ficaria de perfil, uma faixa
     # colada ao travessão. Teto = trecho contínuo e quase horizontal (inclinação
@@ -294,6 +299,34 @@ def render(key: str, view: str, bulge=None) -> dict:
             if tx / (math.hypot(tx, ty) or 1) < 0.8:
                 break
             roof_end = float(i)
+
+    # Fundo do gol A nos perfis côncavos. Na tela a curva desce, avança para dentro da boca
+    # do gol e volta até a base, então são duas camadas sobrepostas. A malha é espaçada em
+    # px de tela (d + h, a distância até o travessão), senão os fios se juntam numa mancha.
+    if view == "A" and PROFILES[key].get("fundo"):
+        pts = [_at_arc(prof, arc, i) for i in range(int(L) + 1)] + [prof[-1]]
+        dist = [d + h for d, h in pts]
+        first, end = int(roof_end), len(pts) - 1
+        fold = min(range(first, end + 1), key=lambda i: dist[i])
+
+        def surf(i, w):
+            dd, dh, _ = disp("surf", i, w)
+            return P(pts[i][0] + dd, pts[i][1] + dh, w)
+
+        def back_layer(steps, col):
+            for w in range(BACK_W, WIDTH, BACK_W):
+                for i, j in zip(steps, steps[1:]):
+                    cv.line(*surf(i, w), *surf(j, w), col)
+            ref = dist[steps[0]]
+            for i in steps:
+                if abs(dist[i] - ref) >= BACK_GAP:
+                    ref = dist[i]
+                    for w in range(WIDTH):
+                        cv.line(*surf(i, w), *surf(i, w + 1), col)
+
+        back_layer(range(end, fold - 1, -1), BACK_LOW)
+        cv.tube([P(D, 0, 0), P(D, 0, WIDTH)], THIN)            # barra de trás no chão
+        back_layer(range(first, fold + 1), BACK_UP)
 
     for k in range(1, int(L / GRID) + 1):          # linhas ao longo da largura
         t = k * GRID
@@ -320,9 +353,8 @@ def render(key: str, view: str, bulge=None) -> dict:
         d, h = _at_arc(prof, arc, roof_end)
         cv.tube([P(d, h, 0), P(d, h, WIDTH)], (NET_SURF,))
 
-    # 3. barra de trás no chão: só no gol B. No gol A o fundo fica oculto (como no
-    # original) e essa barra, reta, cortaria a lateral pela corda nos perfis de
-    # borda côncava (1950, 1958, 1982), parecendo que falta um pedaço da rede.
+    # 3. barra de trás no chão: no gol A ela só existe junto com o fundo (acima);
+    # sozinha, reta, parece que falta um pedaço da rede.
     if view == "B":
         cv.tube([P(D, 0, 0), P(D, 0, WIDTH)], THIN)
     cv.tube([P(0, GOAL_H, 0), P(0, GOAL_H, WIDTH)])           # travessão

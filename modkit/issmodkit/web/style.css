@@ -216,6 +216,8 @@ td.avg { font: 600 14px var(--pix); text-align: center; color: var(--muted); }
 .look-pick { display: inline-flex; gap: 3px; }
 .look-pick button { display: inline-flex; gap: 0; padding: 3px; border-radius: 7px; background: var(--bg-2); border: 1px solid var(--line); }
 .look-pick button.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--hi); }
+.look-pick .own { min-width: 30px; justify-content: center; }
+.look-pick .own b { line-height: 18px; color: var(--ink); }
 .look-pick i, .sw i { display: block; width: 11px; height: 18px; }
 .look-pick i:first-child { border-radius: 4px 0 0 4px; }
 .look-pick i:last-child { border-radius: 0 4px 4px 0; }

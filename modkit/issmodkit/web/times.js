@@ -176,21 +176,58 @@
   }
 
   // ---- elenco
+  // aparência no 7º byte: 0x10 = 2ª, 0x20 = 3ª (criada pelo ModKit, usada pelo plugin)
+  const LOOKS = ["1", "2", "3"], LOOK_BITS = { 1: 0, 2: 0x10, 3: 0x20 };
+  // "own" = aparência própria (p.aparencia, 6 cores); o 7º byte guarda a de reserva.
+  const lookOf = (b) => (b & 0x20 ? "3" : b & 0x10 ? "2" : "1");
+  const lookTitle = (k) => `Aparência ${k}${k === "3" ? " (em campo; o goleiro usa a 1)" : ""}`;
   function lookSwatch(k) {
     const l = cur.aparencias[k];
     return `<i style="background:${l[4]}"></i><i style="background:${l[0]}"></i>`;
   }
+  const playerLook = (p) => (p.aparencia ? "own" : lookOf(parseStats(p.stats).look));
+  const ownSwatch = (l) => (l ? `<i style="background:${l[4]}"></i><i style="background:${l[0]}"></i>` : `<b aria-hidden="true">+</b>`);
+  const OWN_TITLE = "Aparência própria: pele e cabelo só deste jogador";
+  // Cabelo e pele: os mesmos controles nas aparências do time e na de cada jogador.
+  function lookFields(l) {
+    const P = TS.presets;
+    return `<label class="inline">Cor do cabelo <input type="color" data-hair value="${l[0]}"></label>
+      <div class="chips">${P.cabelo.map((h) => `<button type="button" class="dot${h === l[0] ? " on" : ""}" data-hairp="${h}" style="background:${h}" title="${h}"></button>`).join("")}</div>
+      <span class="muted small">Pele</span>
+      <div class="chips">${P.pele.map((r, n) => `<button type="button" data-skin="${n}" class="${r.join() === l.slice(1).join() ? "on" : ""}" title="Tom de pele ${n + 1}">
+        <span class="sw">${r.map((c) => `<i style="background:${c};width:7px;height:16px"></i>`).join("")}</span></button>`).join("")}</div>`;
+  }
+  // set(cores, final): final = false enquanto a pessoa arrasta no seletor de cor.
+  function bindLook(root, get, set) {
+    const hair = root.querySelector("[data-hair]");
+    hair.oninput = () => set([hair.value, ...get().slice(1)], false);
+    hair.onchange = () => set([hair.value, ...get().slice(1)], true);
+    root.querySelectorAll("[data-hairp]").forEach((b) => b.onclick = () => set([b.dataset.hairp, ...get().slice(1)], true));
+    root.querySelectorAll("[data-skin]").forEach((b) => b.onclick = () => set([get()[0], ...TS.presets.pele[+b.dataset.skin]], true));
+  }
+  function editOwn(p, btn) {
+    const body = $("#dlg-body");
+    const paint = () => {
+      body.innerHTML = `<h2>Aparência de ${esc(p.nome.trim())}</h2><div class="look"><canvas></canvas><div>${lookFields(p.aparencia)}
+        <p class="muted small">Só deste jogador. Precisa do mod Times novos ligado; sem ele, o jogador usa a aparência ${lookOf(parseStats(p.stats).look)} do time.</p></div></div>`;
+      const fig = () => { drawFig(body.querySelector("canvas"), cur.uniformes["1"], p.aparencia, 7); btn.innerHTML = ownSwatch(p.aparencia); };
+      fig();
+      bindLook(body, () => p.aparencia, (l, done) => { p.aparencia = l; setDirty(); if (done) paint(); else fig(); });
+    };
+    paint();
+    if (!$("#dlg").open) $("#dlg").showModal();
+  }
   function renderSquad() {
     $("#ed-squad tbody").innerHTML = cur.jogadores.map((p, i) => {
       const s = parseStats(p.stats);
-      const lk = s.look & 16 ? "2" : "1";
+      const lk = playerLook(p);
       const avg = s.a.reduce((x, y) => x + y, 0) / 9;
       return `<tr data-i="${i}" class="${i < 11 ? "starter" : ""}">
         <td class="ord" title="${i < 11 ? "Titular" : "Reserva"}">${String(i + 1).padStart(2, "0")}</td>
         <td class="shirt"><input data-f="num" type="number" min="1" max="99" value="${s.num}" aria-label="Número da camisa"></td>
         <td class="nm"><input data-f="nome" maxlength="8" value="${esc(p.nome.trim())}" aria-label="Nome"></td>
         <td><select data-f="pos" aria-label="Posição">${POS.map(([v, n]) => `<option value="${v}"${v === s.pos ? " selected" : ""}>${POS_SHORT[v]} · ${n}</option>`).join("")}</select></td>
-        <td><span class="look-pick">${["1", "2"].map((k) => `<button type="button" data-look="${k}" class="${k === lk ? "on" : ""}" title="Aparência ${k}">${lookSwatch(k)}</button>`).join("")}</span></td>
+        <td><span class="look-pick">${LOOKS.map((k) => `<button type="button" data-look="${k}" class="${k === lk ? "on" : ""}" title="${lookTitle(k)}">${lookSwatch(k)}</button>`).join("")}<button type="button" data-look="own" class="own${lk === "own" ? " on" : ""}" title="${OWN_TITLE}" aria-label="${OWN_TITLE}">${ownSwatch(p.aparencia)}</button></span></td>
         <td><select data-f="hair" aria-label="Penteado"><option value="0">Padrão</option>${Array.from({ length: 15 }, (_, n) =>
           `<option value="${n + 1}"${(s.look & 15) === n + 1 ? " selected" : ""}>Especial ${n + 1}</option>`).join("")}</select></td>
         ${s.a.map((v, k) => `<td class="abil"><input class="ab" data-f="a${k}" type="number" min="1" max="9" value="${v}" style="--v:${v}" title="Habilidade ${k + 1}" aria-label="Habilidade ${k + 1}"></td>`).join("")}
@@ -204,18 +241,23 @@
         const p = cur.jogadores[+tr.dataset.i];
         const get = (f) => tr.querySelector(`[data-f="${f}"]`);
         const old = parseStats(p.stats);
-        const lk = tr.querySelector(".look-pick .on").dataset.look;
+        const on = tr.querySelector(".look-pick .on").dataset.look;
+        const lk = on === "own" ? lookOf(old.look) : on;
         p.nome = get("nome").value;
         const a = old.a.map((_, k) => Math.max(1, Math.min(9, +get("a" + k).value || 1)));
         p.stats = packStats({ a, pos: +get("pos").value, num: +get("num").value || 1,
-          look: (old.look & 0xE0) | (lk === "2" ? 16 : 0) | (+get("hair").value & 15) });
+          look: (old.look & 0xC0) | LOOK_BITS[lk] | (+get("hair").value & 15) });
         a.forEach((v, k) => get("a" + k).style.setProperty("--v", v));
         tr.querySelector(".avg").textContent = (a.reduce((x, y) => x + y, 0) / 9).toFixed(1);
         setDirty();
       };
       tr.oninput = upd;
       tr.querySelectorAll(".look-pick button").forEach((b) => b.onclick = () => {
+        const p = cur.jogadores[+tr.dataset.i], own = b.dataset.look === "own";
+        if (own && !p.aparencia) p.aparencia = [...cur.aparencias[playerLook(p)]];
+        if (!own) { delete p.aparencia; tr.querySelector(".own").innerHTML = ownSwatch(null); }
         tr.querySelectorAll(".look-pick button").forEach((x) => x.classList.toggle("on", x === b)); upd(); renderLooksCount();
+        if (own) editOwn(p, b);
       });
     });
   }
@@ -239,13 +281,13 @@
   const kitsVisible = () => $("#tab-times").classList.contains("on") && !$("#tm-edit-view").hidden && $("#sub-kits").classList.contains("on");
   // CLUT da prévia: a do uniforme da seleção-modelo, com cabelo e pele da aparência do time.
   function kitSkin(k, v) {
-    const pal = [...TS.cluts_base[cur.base][k][v]], look = cur.aparencias[String(v + 1)];
+    const pal = [...TS.cluts_base[cur.base][k][v === 2 ? 0 : v]], look = cur.aparencias[String(v + 1)];
     for (let i = 0; i < 6; i++) pal[1 + i] = look[i];
     return pal;
   }
   // Paleta da cabeça do uniforme k (acabamento e número), com a cor do número escolhida.
   function kitHead(k, v) {
-    const pal = [...TS.cluts_cab[cur.base][k][v]];
+    const pal = [...TS.cluts_cab[cur.base][k][v === 2 ? 0 : v]];
     if (cur.numero?.[k]) pal[12] = cur.numero[k];
     return pal;
   }
@@ -291,7 +333,7 @@
     for (const k of ["1", "2"]) {
       const p = KitPaint.create(box.querySelector(`[data-kitcard="${k}"]`), {
         active: kitsVisible, zoom: 12,
-        skin: (v) => kitSkin(k, v), skinTitle: "Aparência", skinLabels: ["1", "2"],
+        skin: (v) => kitSkin(k, v), skinTitle: "Aparência", skinLabels: LOOKS,
         head: (v) => kitHead(k, v), trim: trimBase,
         onChange: () => kitChanged(k),
       });
@@ -313,36 +355,28 @@
 
   // ---- aparências (cabelo + 5 tons de pele)
   function lookUsers(k) {
-    return cur.jogadores.filter((p) => ((parseStats(p.stats).look & 16) ? "2" : "1") === k).length;
+    return cur.jogadores.filter((p) => playerLook(p) === k).length;
   }
   function drawLookFigs() {
     $$("#ed-looks canvas[data-lookfig]").forEach((cv) => drawFig(cv, cur.uniformes["1"], cur.aparencias[cv.dataset.lookfig], 7));
   }
   function renderLooksCount() { $$("#ed-looks [data-users]").forEach((s) => { s.textContent = lookUsers(s.dataset.users); }); }
   function renderLooks() {
-    const P = TS.presets;
-    $("#ed-looks").innerHTML = ["1", "2"].map((k) => {
+    $("#ed-looks").innerHTML = LOOKS.map((k) => {
       const l = cur.aparencias[k];
-      return `<div class="look"><canvas data-lookfig="${k}"></canvas><div>
+      return `<div class="look" data-lookcard="${k}"><canvas data-lookfig="${k}"></canvas><div>
         <h3>Aparência ${k} <span class="muted small"><span data-users="${k}">${lookUsers(k)}</span> jogador(es)</span></h3>
-        <label class="inline">Cor do cabelo <input type="color" data-hair="${k}" value="${l[0]}"></label>
-        <div class="chips">${P.cabelo.map((h) => `<button type="button" class="dot${h === l[0] ? " on" : ""}" data-hairp="${k}" data-c="${h}" style="background:${h}" title="${h}"></button>`).join("")}</div>
-        <span class="muted small">Pele</span>
-        <div class="chips">${P.pele.map((r, n) => `<button type="button" data-skin="${k}" data-n="${n}" class="${r.join() === l.slice(1).join() ? "on" : ""}" title="Tom de pele ${n + 1}">
-          <span class="sw">${r.map((c) => `<i style="background:${c};width:7px;height:16px"></i>`).join("")}</span></button>`).join("")}</div>
-        <button type="button" class="ghost" data-lookbase="${k}">Voltar ao ${cur.fixo ? "original" : "da seleção-modelo"}</button>
+        ${k === "3" ? `<p class="muted small">Não existe no jogo original: precisa do mod Times novos ligado. Goleiros não usam a 3; para eles, use a aparência própria no elenco.</p>` : ""}
+        ${lookFields(l)}
+        <button type="button" class="ghost" data-lookbase="${k}">${k === "3" ? "Voltar ao padrão" : `Voltar ao ${cur.fixo ? "original" : "da seleção-modelo"}`}</button>
       </div></div>`;
     }).join("");
     drawLookFigs();
-    const changed = () => { setDirty(); renderLooks(); drawKits(); $$("#ed-squad .look-pick button").forEach((b) => { b.innerHTML = lookSwatch(b.dataset.look); }); };
-    $$("#ed-looks [data-hair]").forEach((i) => i.oninput = () => {
-      cur.aparencias[i.dataset.hair][0] = i.value; setDirty(); drawLookFigs(); drawKits();
-    });
-    $$("#ed-looks [data-hair]").forEach((i) => i.onchange = changed);
-    $$("#ed-looks [data-hairp]").forEach((b) => b.onclick = () => { cur.aparencias[b.dataset.hairp][0] = b.dataset.c; changed(); });
-    $$("#ed-looks [data-skin]").forEach((b) => b.onclick = () => {
-      const l = cur.aparencias[b.dataset.skin]; cur.aparencias[b.dataset.skin] = [l[0], ...P.pele[+b.dataset.n]]; changed();
-    });
+    const changed = () => { setDirty(); renderLooks(); drawKits(); $$("#ed-squad .look-pick button:not(.own)").forEach((b) => { b.innerHTML = lookSwatch(b.dataset.look); }); };
+    $$("#ed-looks [data-lookcard]").forEach((card) => bindLook(card, () => cur.aparencias[card.dataset.lookcard], (l, done) => {
+      cur.aparencias[card.dataset.lookcard] = l;
+      if (done) changed(); else { setDirty(); drawLookFigs(); drawKits(); }
+    }));
     $$("#ed-looks [data-lookbase]").forEach((b) => b.onclick = () => {
       cur.aparencias[b.dataset.lookbase] = [...TS.aparencias_base[cur.base][b.dataset.lookbase]]; changed();
     });

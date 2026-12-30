@@ -40,8 +40,9 @@ import math
 import os
 import re
 import struct
+import zlib
 
-from . import container, kits, pic, png, teams, tim
+from . import cobrador, container, kits, pic, png, teams, tim
 from .workspace import EXE_HEADER, EXE_LOAD, EXE_NAME, Workspace
 
 NATIONAL = 36
@@ -94,6 +95,18 @@ LABEL_UV = [(128, 0), (192, 8), (160, 40), (160, 16), (224, 32), (128, 8), (224,
 # linha e de goleiro dos dois uniformes.
 LOOK_COLS = {"1": (0, 3, 8, 11), "2": (1, 4, 9, 12)}
 LOOK_IDX = range(1, 7)
+# 3ª aparência (não existe no jogo): colunas que são enchimento na linha de cores, cada uma
+# copiada da coluna da 1ª com o cabelo e a pele trocados. O jogador é marcado com o bit
+# 0x20 do 7º byte e o plugin iss.times aponta para elas. Goleiros não usam.
+LOOK3_COLS = {2: 0, 5: 3, 10: 8, 13: 11}
+LOOK3_KIT = {"1": 10, "2": 13}       # coluna do corpo em cada uniforme
+LOOK3_BIT = 0x20
+LOOKS = ("1", "2", "3")
+# Aparência própria de um jogador: as 6 cores vão em times/jogadores.bin e o plugin monta a
+# paleta em campo. Uma assinatura na coluna 6 da linha de cores (enchimento) diz de qual time é.
+OWN_SIG_COL = 6
+OWN_SIG = (0x4A4F, 0x474F)
+OWN_MAGIC = b"ISSJOG01"
 
 POSITIONS = {1: "Goleiro", 2: "Defesa", 3: "Defesa", 4: "Meio-campo", 5: "Meio-campo",
              6: "Ataque", 7: "Ataque"}
@@ -328,7 +341,28 @@ def _looks(line: bytes) -> dict:
     for k, cols in LOOK_COLS.items():
         cl = struct.unpack_from("<16H", line, cols[2] * 32)
         out[k] = [kits.rgb15_to_hex(cl[i]) for i in LOOK_IDX]
+    out["3"] = [out["1"][0]] + out["2"][1:]     # ponto de partida: cabelo da 1ª, pele da 2ª
     return out
+
+
+def uses_look3(t: dict) -> bool:
+    return any(int(p["stats"][12:14], 16) & LOOK3_BIT for p in t["jogadores"])
+
+
+def own_table(t: dict) -> bytes:
+    """Registro do time em jogadores.bin: 20 × (camisa − 1, tem?, 6 cores); vazio se ninguém tem."""
+    if not any(p.get("aparencia") for p in t["jogadores"]):
+        return b""
+    out = b""
+    for p in t["jogadores"]:
+        own = p.get("aparencia")
+        out += struct.pack("<BB6H", int(p["stats"][10:12], 16), bool(own),
+                           *([kits.hex_to_rgb15(c) for c in own] if own else [0] * 6))
+    return out
+
+
+def own_key(t: dict) -> int:
+    return zlib.crc32(t["id"].encode() + own_table(t))
 
 
 def skin_presets(o: "Originals") -> dict:
@@ -412,6 +446,11 @@ def _validate(ws: Workspace, t: dict) -> dict:
         if len(raw) != 7:
             raise ValueError(f"atributos do jogador {i + 1} inválidos")
         players.append({"nome": nm, "stats": raw.hex()})
+        own = p.get("aparencia")
+        if own:
+            if len(own) != 6 or not all(re.fullmatch(r"#[0-9a-fA-F]{6}", c or "") for c in own):
+                raise ValueError(f"aparência do jogador {i + 1}: são 6 cores (cabelo + 5 tons de pele)")
+            players[-1]["aparencia"] = [c.lower() for c in own]
     unis = {}
     for tipo in ("1", "2"):
         cols = (t.get("uniformes") or {}).get(tipo) or _kit_colors(o.kits[base])[int(tipo)]
@@ -419,7 +458,7 @@ def _validate(ws: Workspace, t: dict) -> dict:
             raise ValueError("cada uniforme tem 8 cores no formato #rrggbb")
         unis[tipo] = [c.lower() for c in cols]
     looks = {}
-    for k in LOOK_COLS:
+    for k in LOOKS:
         cols = (t.get("aparencias") or {}).get(k) or _looks(o.kits[base])[k]
         if len(cols) != 6 or not all(re.fullmatch(r"#[0-9a-fA-F]{6}", c or "") for c in cols):
             raise ValueError("cada aparência tem 6 cores (cabelo + 5 tons de pele)")
@@ -618,6 +657,15 @@ def kit_line(o: Originals, t: dict) -> bytes:
         for col in LOOK_COLS[k]:
             for n, i in enumerate(LOOK_IDX):
                 struct.pack_into("<H", line, col * 32 + i * 2, words[n])
+    if uses_look3(t):
+        look = (t.get("aparencias") or {}).get("3") or base_looks["3"]
+        for col, src in LOOK3_COLS.items():
+            line[col * 32:col * 32 + 32] = line[src * 32:src * 32 + 32]
+            for n, i in enumerate(LOOK_IDX):
+                struct.pack_into("<H", line, col * 32 + i * 2, kits.hex_to_rgb15(look[n]))
+    if own_table(t):
+        key = own_key(t)
+        struct.pack_into("<4H", line, OWN_SIG_COL * 32 + 2, *OWN_SIG, key & 0xFFFF, key >> 16)
     return bytes(line)
 
 
@@ -829,6 +877,14 @@ def build_pack(ws: Workspace) -> dict:
     with open(tmp, "wb") as f:
         f.write(out)
     os.replace(tmp, path)
+    own = [struct.pack("<I", own_key(t)) + own_table(t) for t in tl if own_table(t)]
+    path_own = os.path.join(d, "jogadores.bin")
+    if own:
+        with open(path_own + ".tmp", "wb") as f:
+            f.write(OWN_MAGIC + struct.pack("<I", len(own)) + b"".join(own))
+        os.replace(path_own + ".tmp", path_own)
+    elif os.path.isfile(path_own):
+        os.remove(path_own)
     return {"path": path, "teams": len(tl), "bytes": len(out),
             "novos": sum(not t["fixo"] for t in tl), "editadas": sum(t["fixo"] for t in tl),
             "nomes": [t["nome"] for t in tl]}
@@ -849,10 +905,20 @@ def install_prints(ws: Workspace) -> dict:
     for t in (_validate(ws, x) for x in list_teams(ws)):
         line = kit_line(o, t)
         for tipo, d in t["estampas"].items():
-            cluts = [list(struct.unpack_from("<16H", line, col * 32)) for col in kits.KIT_COLS[int(tipo)]]
-            jobs.append((f"{t['nome']} — uniforme {tipo}",
-                         lambda c=cluts, u=t["uniformes"][tipo], d=d:
-                         kits.hd_images_clut(ws, c, u, [d["frente"], d["costas"]])))
+            cluts = [list(struct.unpack_from("<16H", line, col * 32)) for col in
+                     kits.KIT_COLS[int(tipo)] + ((LOOK3_KIT[tipo],) if uses_look3(t) else ())]
+            # uma textura por aparência própria; o plugin deduz a paleta espelhada delas
+            own = []
+            for p in t["jogadores"]:
+                if p.get("aparencia"):
+                    c = list(cluts[0])
+                    c[1:7] = [kits.hex_to_rgb15(x) for x in p["aparencia"]]
+                    if c not in cluts and c not in own:
+                        own.append(c)
+            jobs.append((f"{t['nome']} — uniforme {tipo}", cluts,
+                         lambda c=cluts + own, u=t["uniformes"][tipo], d=d:
+                         kits.hd_images_clut(ws, c, u, [d["frente"], d["costas"]])
+                         + cobrador.hd_images(ws, c[0], u, d["costas"])))
     return kits.write_prints(ws, gd, PRINTS_PACKAGE, jobs)
 
 

@@ -283,6 +283,11 @@ Detalhes em [ISSDeluxeRecomp/mods/README.md](../ISSDeluxeRecomp/mods/README.md).
     entradas; campo na 0, HUD em 353–368). Com y fora de 0–383 o jogo usa 383, e
     com a câmera afastada os jogadores acima da tela original sumiam. O mod
     remapeia o y dos objetos do mundo (de 49–74 sumidos em 100 quadros para 0).
+  - substituição (27/12/2026): com a câmera afastada a partida não voltava depois da
+    troca. O jogo espera o jogador que sai (`0x80085D54`) ficar fora da tela
+    (`+0x28`), e ele para em x = -80, dentro da janela alargada. O mod usa a
+    janela original só nessa rotina e na de quem mostra a placa (`0x800349E4`).
+    Conferido em 1,33x e 2x, a partir do mesmo savestate, com e sem a correção.
   - chuva: a lista traz uma cópia VRAM→VRAM (`0x80`, anima a textura das gotas);
     o mod desistia desses quadros e a câmera piscava entre afastada e normal.
     Corrigido; chuva e neve conferidas no 2x.
@@ -512,6 +517,12 @@ das Copas mais o original. O resultado vai no `.psxmod`: página `trave` + quadr
     travessão duplo. Foram comparadas três saídas (geométrica, oculta e rede com folga); o
     usuário escolheu a oculta. A versão anterior chamava de "teto" qualquer trecho com
     inclinação até ~63° e por isso desenhava essa faixa na 1930.
+    **Exceção (27/12/2026):** nos perfis côncavos (1950, 1958/66 e 1982, marcados com
+    `"fundo"` em `redes.PROFILES`) o fundo e a barra de trás são desenhados. Neles a curva
+    avança para dentro da boca do gol e, sem o fundo, o gol parecia aberto atrás (relato do
+    usuário). A malha é espaçada em px de tela, senão os fios se juntam numa mancha.
+    Custo: menos ondulações com desenho próprio (1950: 8 → 5; 1958: 9 → 6; 1982: 9 → 5 de
+    28). Conferido numa partida com a rede de 1950; os outros 11 perfis não mudaram.
   - Gol de baixo ("B"): quadro parado `0x8016D428`, com o fundo visível.
   - A lateral do lado de lá de cada gol é **outro objeto**: `0x8016CE64` (A) e `0x8016D578` (B).
   - 28 quadros de rede ondulando, apontados pela tabela de animação `0x8011C54C` (pares
@@ -781,3 +792,70 @@ demonstração, 240 s); só vale comparar dentro da mesma rodada.
   1, 0 e 7 espelhadas), com acabamento e número desenhados pelos tiles originais.
 - **Não validado no jogo:** zerar `tab[vaga]` remover o acabamento na partida; uniforme 2
   nas colunas 3/4 da cabeça; texturas HD com o mapeamento novo das mangas.
+
+## Estampa coesa entre as posições do jogador (27/12/2026)
+
+- **Problema:** o mesmo desenho mudava de um quadro para outro: manga tomando o peito ou
+  sumindo, faixa que não acompanhava o corpo inclinado, perfil com o miolo do peito esticado.
+- **Causa:** o mapeamento esticava o molde na caixa da silhueta de cada quadro, que muda com
+  braços e pernas. A folha não era o problema: quase todo quadro tem pixels só seus (só
+  0,2% dos pixels de uniforme divergem de forma visível do quadro com que dividem a folha).
+- **Decisão:** mapear pelos marcos do corpo (`kits._map_body`) e corrigir a vista pelas peças
+  de número/acabamento (`kits.view_by_pieces`). Detalhes em `modkit/README.md`.
+- **Conferido:** quadros de todas as vistas renderizados com faixa diagonal e listras; nenhum
+  pixel de uniforme sem mapa; todos os pixels do molde aparecem em algum quadro; gola e
+  punhos sempre nos mesmos pixels do molde.
+- **Virado para a esquerda:** o jogo não tem esses quadros, espelha os da direita (bit 23 de
+  `+0x14` do objeto; tabela de objetos em `0x801C7DF0`, 46 × 280 bytes), e o desenho
+  assimétrico ia junto. **Decisão:** a textura HD é escolhida pela paleta, então o jogador
+  espelhado usa uma cópia da paleta com um bit diferente e uma textura com o desenho invertido.
+  - O plugin `iss.times` copia as linhas 488/489 da VRAM para 494/495 (livres; se houver
+    outra coisa ali, ele não usa) e escolhe a linha em `+0x0E` antes do montador `0x8001A540`.
+  - **Armadilha:** envolver o montador com `func_override_call_original` e restaurar `+0x0E`
+    depois deixava objetos presos na cópia. Escrever e recusar o override é seguro.
+- **Camisas lisas em alguns quadros** (achado ao testar isso no jogo), duas causas:
+  - as linhas 120–127 da folha ficavam fora do pacote (70 quadros). Em 2.281 amostras numa
+    partida elas não mudaram; agora saem como textura separada;
+  - 37 quadros sem ponteiro no executável eram ignorados. Total: 995 (eram 958).
+- **Validado no port (27/12/2026, OpenGL, Inglaterra × Inglaterra com faixa diagonal e mangas
+  de cores diferentes):** quadros forçados nos dois sentidos mantêm faixa e mangas do mesmo
+  lado do corpo; nenhuma camisa lisa em 155 fotos da partida; savestate salvo e carregado.
+  **Não validado:** replay, pênaltis, cerimônia do cara ou coroa e a prévia num navegador.
+- Quem já aplicou estampas precisa recompilar o jogo e usar "Aplicar no jogo" de novo.
+
+## 3ª aparência por time (28/12/2026)
+
+- **Decisão:** 3ª aparência nas colunas 2/5/10/13 da linha de cores (enchimento em todas as
+  seleções), marcada com o bit `0x20` do 7º byte. O plugin `iss.times` escolhe a coluna.
+- **Validado (build de dev, OpenGL, Inglaterra × Inglaterra com estampa):** só os jogadores de
+  linha marcados mudam, nos dois uniformes e nos dois sentidos, com a estampa; savestate
+  salvo e carregado; editor aberto no Chrome, marcação e gravação. Sem ninguém marcado, a linha
+  de cores é idêntica à original. **Não validado:** substituição.
+
+## Aparência própria por jogador (28/12/2026)
+
+- **Decisão:** em vez de mais aparências por time, cada jogador pode ter a sua, com o plugin
+  montando a paleta em campo em 4 linhas livres da VRAM (32 vagas para 22 jogadores, com a
+  versão de estampa espelhada em vaga separada). Formato em `ISSDeluxeRecomp/mods/README.md`.
+- **Descartado:** até 8 por time em linhas fixas. Gasta as mesmas linhas e ainda tem limite.
+- **Validado (build de dev, OpenGL, Inglaterra × Inglaterra, 18 jogadores com cores próprias e
+  estampa):** partida, gol, comemoração, replay, intervalo, 2º tempo, prorrogação e goleiros,
+  inclusive nos pênaltis; as 4 linhas ficaram livres e nunca faltou vaga; savestate; editor no Chrome.
+- O cobrador de pênalti, outro desenho, ficou de fora aqui e entrou em 29/12/2026 (abaixo).
+- **Não validado:** substituição, copas e ligas, cara ou coroa, Windows e macOS.
+
+## Mods no cara ou coroa e nos pênaltis (29/12/2026)
+
+- **Causa:** widescreen e 2.5D só reconheciam o campo; nas outras duas cenas o cenário é outro. A
+  estampa dos capitães não batia porque o jogo cobre parte da página da folha com paletas, e o
+  cobrador de pênalti é outro desenho, com paletas prontas do disco.
+- **Decisão:** margens preenchidas com a repetição do cenário a cada 256 pixels (sem emenda nas duas
+  cenas), em vez de espelhar, que inverteria as letras das placas.
+- **Validado (build de dev, OpenGL, 16:9 e 21:9, com e sem 2.5D e câmera afastada):** cara ou coroa da rolagem inicial
+  à entrada em campo, de dia e de noite; várias cobranças dos dois times, com comemoração e erro;
+  estampa, cores e aparência própria do cobrador. Sem edição, as paletas do cobrador ficam idênticas
+  às originais; com os mods desligados, o cara ou coroa fica como no original.
+- **Limites:** os capitães usam a 1ª aparência do time, como no jogo original. Na tela preta de
+  carregamento as margens guardam um resto muito escuro da imagem anterior (já acontecia no fim da
+  partida).
+- **Não validado:** filtro CRT nessas cenas, copas, Windows e macOS.

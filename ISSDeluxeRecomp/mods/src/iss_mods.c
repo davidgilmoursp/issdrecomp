@@ -182,7 +182,7 @@ static int camera_changed(const char *id, const char *value) { (void)id; (void)v
 static void camera_reset(void) { g_iss_scene.zoom = 0; iss_scene_session_reset(); }
 
 /* ---- widescreen ----------------------------------------------------------- */
-static int wide_scene(void) { return g_iss_scene.wide && iss_scene_in_match(); }
+static int wide_scene(void) { return g_iss_scene.wide && iss_scene_kind(); }
 static void wide_activate(void) {
     char v[32];
     opt(PKG_WIDE, "widescreen", "proporcao", v, sizeof v);
@@ -223,7 +223,7 @@ static void crt_vblank(void) {
     const unsigned w = psx_mod_display_width(), h = psx_mod_display_height();
     int margin = 0;
     if (!w || !h) return;
-    if (g_iss_scene.wide && iss_scene_in_match()) margin = psx_mod_widescreen_view_x_margin();
+    if (g_iss_scene.wide && iss_scene_kind()) margin = psx_mod_widescreen_view_x_margin();
     if (margin < 0) margin = 0;
     psx_host_set_post_uniform("u_crtres", (float)((int)w + 2 * margin), (float)h, 0.0f, 0.0f);
 }

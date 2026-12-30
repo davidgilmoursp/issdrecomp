@@ -84,10 +84,28 @@ chamar o tick da animação (`0x800AF6F0`). Isso muda um dado que o jogo usa:
 objetos visíveis só por causa do zoom/widescreen passam a animar, como os da
 tela original.
 
+Na substituição a marca `+0x28` é regra, não só economia de animação: a partida
+fica parada (estado 14 em `0x80180688`) até o jogador que sai (`0x80085D54`) e
+quem mostra a placa (`0x800349E4`) ficarem fora da tela. Eles param logo depois
+da borda da tela original; com a janela alargada nunca "saíam", e a partida não
+voltava. Dois overrides fazem só essas rotinas usarem a janela original. Por
+isso, com a visão maior, os dois somem ainda dentro da imagem, no ponto em que
+sairiam da tela original.
+
 **CRT e 2.5D.** São cadeias de pós-processamento do renderizador. Para o 2.5D,
 `iss_scene.c` publica a posição dos pés e a largura de cada jogador e as caixas
 do que sobra do HUD; os shaders usam isso para projetar sombras e manter o HUD
 nítido. Com os dois ligados, o tubo recebe a imagem já tratada pelo 2.5D.
+
+**Cara ou coroa e pênaltis.** `iss_scene_kind()` diz qual cena de estádio está na tela; widescreen,
+2.5D e a margem do CRT valem nas três, e a câmera afastada e o HUD escondido, só na partida.
+- *Cara ou coroa:* mesma camada de cenário, com mapa de 2×3 blocos, mas arte só nos 256 pixels da
+  tela original. O estádio se repete sem emenda a cada 256, e as margens mostram a repetição (o telão
+  dá lugar à torcida). Placas, bandeiras e a sombra do teto são peças à parte e acompanham.
+- *Pênaltis:* não usa a camada. A cena é reconhecida pelos dois primeiros sprites da lista (fundo de
+  256×240 em 8 bpp e faixa da torcida com paleta na linha 505), que também se repetem sem emenda.
+- *Cobrador:* paletas nas linhas 240-243 (2 × time + uniforme), prontas no disco. `iss.times` só refaz
+  as peças cujas cores mudaram no time; o número da camisa vem de `0x8017F440`.
 
 O formato do jogador sai da própria imagem (`hd2d_shadow.glsl`): dentro da
 caixa de cada sprite, um pixel é do jogador quando a cor dele difere de todas
@@ -357,6 +375,31 @@ aponta para o quadro do time; os nomes confirmam) e passa a valer essa.
 cores de uma seleção, o que sai do disco não é mais a linha original. O
 `pack.bin` leva também essas linhas ("Enviar para o jogo" as lê dos mods do
 ModKit), para a vaga continuar reconhecida.
+
+**Estampa sem espelho (27/12/2026).** O jogo espelha os quadros da direita para
+o jogador virado para a esquerda. Para o desenho do ModKit não trocar de lado,
+o plugin copia as linhas de cores 488/489 para 494/495 da VRAM, com um bit
+diferente nas paletas listadas em `times/espelho.bin`, e aponta o jogador
+espelhado para a cópia (`+0x0E` do objeto, antes do montador `0x8001A540`).
+O pacote HD tem uma textura com o desenho invertido para essa paleta. Sem o
+arquivo, ou com a área da VRAM ocupada (`ref` na depuração), nada muda.
+
+**3ª aparência (28/12/2026).** Antes do montador `0x8001A540`, o plugin acha o jogador
+do objeto pela camisa (`+0x82`) nos atributos da partida (ponteiros em `0x8011A57C`). Se o
+7º byte tem o bit `0x20` e a linha do time tem essas cores, a coluna da paleta (`+0x0C`)
+vira 32 (uniforme 1) ou 80 (uniforme 2). Goleiros (`+0x94` = 0) ficam de fora. Na depuração:
+`look3=abcd` (time/uniforme com as cores na VRAM) e `n` (vezes em que foi usada).
+
+**Aparência própria (28/12/2026).** `times/jogadores.bin` = `ISSJOG01`, u32 quantos times e,
+por time, u32 chave + 20 × (u8 camisa − 1, u8 tem?, 6 × u16 cor). A chave está também na
+coluna 6 da linha de cores do time (`4A4F 474F`, chave baixa, chave alta). O plugin monta a
+paleta do jogador e a põe em linhas livres da VRAM (493, 491, 492 e 496; 8 vagas por linha,
+cabeça em `c` e corpo em `c+8`), achadas pelo conteúdo; sai a que está há mais tempo sem uso.
+O goleiro só usa a coluna 14, então `+0x0C` é calculado para dar a volta e cair na vaga. Os 4
+bits baixos de `+0x0C`, que o jogo descarta, guardam time e uniforme (`8 | uniforme 2 << 2 | time`)
+para o objeto voltar ao normal, inclusive depois de um savestate. Linha ocupada por outra coisa
+não é usada; sem vaga, vale a aparência do time. Na depuração: `own` (times no arquivo), `src`
+(registro de cada lado), `pool` (estado das 4 linhas: 1 = em uso, 2 = ocupada) e `full` (vezes sem vaga).
 
 **Depuração:** `{"cmd":"mod_cmd","name":"iss.times"}` informa times carregados,
 vagas ocupadas e quantas imagens de cada tipo foram reconhecidas;

@@ -22,6 +22,9 @@ extern IssSceneConfig g_iss_scene;
 void iss_scene_alloc(void);
 void iss_scene_session_reset(void);
 int  iss_scene_in_match(void);
+/* Cena de estadio na tela: partida, cara ou coroa ou disputa de penaltis. */
+enum { ISS_SCENE_NONE, ISS_SCENE_MATCH, ISS_SCENE_TOSS, ISS_SCENE_PENALTY };
+int  iss_scene_kind(void);
 void iss_scene_widen_cull(void);
 void iss_scene_vblank_tick(void);   /* uma vez por vblank (ver iss_mods.c) */
 
